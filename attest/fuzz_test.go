@@ -93,7 +93,7 @@ func FuzzParsePolicy(f *testing.F) {
 
 // FuzzClean: nothing printable after Clean can move the cursor, change colours or reorder text.
 func FuzzClean(f *testing.F) {
-	f.Add("hello \x1b[31mRED‮ \xff")
+	f.Add("hello \x1b[31mRED\u202e\u2028\xff")
 	f.Fuzz(func(t *testing.T, s string) {
 		out := Clean(s)
 		if !utf8.ValidString(out) {

@@ -1,0 +1,91 @@
+# Checks every pull request and every push to main. Actions are pinned to full commit SHAs
+# (the version is in the comment), and Go tools to exact versions checked by the Go
+# checksum database, so a moved tag or a hijacked release cannot change what runs here.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go (test, vet, staticcheck, govulncheck, fuzz)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -count=1 ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: OpenFace fetch tool builds
+        working-directory: scripts/openface/fetch
+        run: go vet ./... && go build ./...
+      - name: fuzz, 20 s per target
+        run: |
+          for t in attest:FuzzParseSidecar attest:FuzzParseManifest attest:FuzzParsePolicy \
+                   attest:FuzzClean attest:FuzzValidSubjectName attest:FuzzParseWithdrawal \
+                   tlog:FuzzParseNote; do
+            go test -run '^$' -fuzz "^${t#*:}\$" -fuzztime 20s "./${t%%:*}"
+          done
+
+  vectors-and-site:
+    name: vectors (independent Python checker) and site build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install
+        run: python -m pip install --disable-pip-version-check cryptography==46.0.7 markdown==3.10.3
+      - name: sidecar vectors
+        run: python -I scripts/xverify.py --vectors testdata/vectors/sidecars.json
+      - name: withdrawal vectors
+        run: python -I scripts/xverify.py --vectors testdata/vectors/withdrawals.json
+      - name: site builds
+        run: |
+          python -I site/build.py
+          for f in index.html spec.html style.css favicon.svg og.png .htaccess crib-test-vectors-v0.1.zip; do
+            test -s "site/dist/$f" || { echo "site/dist/$f missing"; exit 1; }
+          done
+          if grep -l '{{' site/dist/*.html; then echo "unfilled placeholder"; exit 1; fi
+
+  secrets:
+    name: secret scan (gitleaks, full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gitleaks
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact --exit-code 1 .

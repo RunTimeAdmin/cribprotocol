@@ -148,7 +148,7 @@ func vectorCases() []vecCase {
 		{"subject-reserved", "subject name that is a Windows device", false, true, edit(`"config.json"`, `"con.json"`)},
 		{"subject-trailing-dot", "subject segment ending in a dot", false, true, edit(`"config.json"`, `"config.json."`)},
 		{"subject-replacement-char", "subject name with U+FFFD", false, true, edit(`"config.json"`, `"config�.json"`)},
-		{"subject-bidi", "subject name with U+202E", false, true, edit(`"config.json"`, `"config‮.json"`)},
+		{"subject-bidi", "subject name with U+202E", false, true, edit(`"config.json"`, "\"config\u202e.json\"")},
 		{"subject-case-duplicate", "two subjects whose names differ only by case", false, true, edit(`"weights/model.safetensors"`, `"Config.json"`)},
 		{"subject-reserved-superscript", "subject name that is a Windows device spelled with a superscript digit", false, true, edit(`"config.json"`, `"com¹.json"`)},
 		{"attester-key-small-order", "attester key is the identity point; signature R=identity, S=0 verifies for any message", false, true, func() string {
