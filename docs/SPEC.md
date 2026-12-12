@@ -208,7 +208,7 @@ An attester takes back sidecars with a withdrawal: a DSSE envelope like a sideca
 
 - `key` signs the envelope, under the same key rules as an attester key. `keyid`, if present, MUST equal it.
 - Exactly one of `sidecars` (1 to 1,000 distinct payload SHA-256 values, 64 lowercase hex) or `"all_by_key": true`. The second withdraws every sidecar `key` ever signed, for a lost or retired key; anyone holding a stolen key can send it, which only costs that key its standing.
-- `withdrawn_at` is RFC 3339 UTC ending in `Z`, the withdrawer's own clock. `reason` is optional, at most 2,000 bytes.
+- `withdrawn_at` is RFC 3339 UTC ending in `Z`, the withdrawer's own clock. It is informational: a verifier MUST NOT use it to decide which sidecars a withdrawal covers. So an `all_by_key` withdrawal also covers sidecars signed after its `withdrawn_at`, and an attester can sign one when making a key and keep it offline (8.1). `reason` is optional, at most 2,000 bytes.
 - The same strict JSON rules as section 3.1, with exactly these keys.
 
 A withdrawal takes effect when it is in the log the verifier reads, and only for sidecars signed by its own `key`: nobody can withdraw someone else's sidecar. It cannot be undone; an attester who withdrew by mistake signs a new sidecar.
@@ -222,7 +222,7 @@ v0.1 has no message linking an old key to a new one. A key is trusted only becau
 3. Each policy author replaces the old key with the new one in a single edit. A policy that lists both lets one attester count twice toward `threshold`.
 4. The attester logs an `all_by_key` withdrawal under the old key once policies have moved. From then on, nothing the old key signed counts for a verifier that reads the log, including sidecars signed later.
 
-For a lost or stolen key, step 4 comes first. It needs only the old key, which the thief also has, but a thief can never undo it, so it shuts the key off for every verifier that reads the log. The rest follows as above.
+For a lost or stolen key, step 4 comes first. It needs only the old key, which the thief also has, but a thief can never undo it, so it shuts the key off for every verifier that reads the log. The rest follows as above. A key that is lost, not just stolen, can no longer sign, so an attester SHOULD sign an `all_by_key` withdrawal when making the key and keep it offline, ready to log. Whoever holds that file can only shut the key off, never sign with it.
 
 A signed "this key hands over to that key" message is left out on purpose. It would be signed by the old key, so a thief could name their own key as the successor, at exactly the moment the old key is in doubt.
 

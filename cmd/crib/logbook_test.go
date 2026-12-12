@@ -328,3 +328,22 @@ func TestStaleLogRefused(t *testing.T) {
 
 // testNow is the verifier's clock in tests: after every cosignature time they use.
 var testNow = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// A key-wide withdrawal signed in advance, dated before the sidecars it covers, still covers
+// them: withdrawn_at is informational, so an attester can sign one when making a key and keep
+// it offline for the day the key is lost (SPEC 8).
+func TestWithdrawAllSignedInAdvance(t *testing.T) {
+	w := newWorld(t)
+	alice := key(t)
+	wd := &attest.Withdrawal{Key: pubStr(alice), WithdrawnAt: "2020-01-01T00:00:00Z", AllByKey: true, Reason: "key lost"}
+	early, err := attest.SignWithdrawal(wd, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := w.sign(alice, "signed after the withdrawal was made")
+	w.publish(later, early)
+	rep := w.evaluate(policy(t, 1, "", alice), []attest.Sidecar{{Name: "later", Data: later}})
+	if rep.Met || rep.Sidecars[0].Withdrawn == "" {
+		t.Fatalf("a withdrawal signed in advance missed a later sidecar: %+v", rep.Sidecars)
+	}
+}
