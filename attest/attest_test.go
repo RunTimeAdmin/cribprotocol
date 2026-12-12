@@ -457,15 +457,15 @@ func TestSymlinkRefused(t *testing.T) {
 
 func TestKeyFileRoundTrip(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.key")
-	pub, err := GenerateKeyFile(p)
+	pub, err := GenerateKeyFile(p, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	priv, err := ReadKeyFile(p)
+	priv, err := ReadKeyFile(p, nil)
 	if err != nil || keyOf(priv) != pub {
 		t.Fatalf("round trip failed: %v", err)
 	}
-	if _, err := GenerateKeyFile(p); err == nil {
+	if _, err := GenerateKeyFile(p, ""); err == nil {
 		t.Fatal("overwrote an existing key file")
 	}
 }

@@ -34,7 +34,8 @@ python -I scripts/xverify.py --vectors testdata/vectors/withdrawals.json
 ## Using crib
 
 ```
-crib keygen --out <file>
+crib keygen --out <file> [--encrypt]
+crib key encrypt --in <plain key file> --out <file>
 crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
             [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
 crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder> [--state <file>]] [<sidecar>...]
@@ -60,6 +61,12 @@ require-log
 ```
 
 `verify` exits 0 when the policy is met, 1 when it is not, and 2 on bad input.
+
+### Keys
+
+A key file is readable by its owner only. On Windows, crib sets an access list with the owner alone, since file modes do nothing there.
+
+`keygen --encrypt` and `key encrypt` write the key as a passphrase-encrypted [age](https://age-encryption.org) file, which `age -d` can also decrypt. `key encrypt` leaves the plain file in place: check that the new one works, then delete the old one yourself. crib asks for the passphrase on the terminal. For a run with no terminal, such as a scheduled witness, put the passphrase in a file readable only by you and name it in `CRIB_PASSPHRASE_FILE`.
 
 ## Licence
 

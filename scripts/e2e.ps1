@@ -93,6 +93,33 @@ try {
     $bobPub = (Test-Step 'keygen bob' 0 { & $crib keygen --out $bobKey }) -replace '(?s).*public key: (ed25519:[0-9a-f]{64}).*', '$1'
     Test-Step 'keygen refuses to overwrite a key' 2 { & $crib keygen --out $aliceKey } | Out-Null
 
+    # Encrypted keys. The passphrase comes from a file: the script has no terminal to ask on.
+    $passFile = Join-Path $keys 'pass.txt'
+    $carolKey = Join-Path $keys 'carol.key.age'
+    $aliceEnc = Join-Path $keys 'alice.key.age'
+    $nope = Join-Path $tmp 'nope.crib.json'
+    Write-Utf8 $passFile "e2e test passphrase`n"
+    $env:CRIB_PASSPHRASE_FILE = $passFile
+    try {
+        Test-Step 'keygen --encrypt' 0 { & $crib keygen --encrypt --out $carolKey } | Out-Null
+        if ((Get-Content -Raw $carolKey).StartsWith('-----BEGIN AGE ENCRYPTED FILE-----')) {
+            Write-Host 'PASS  encrypted key file is an age file' -ForegroundColor Green
+        } else { $script:failures++; Write-Host 'FAIL  encrypted key file is not an age file' -ForegroundColor Red }
+        $rules = @((Get-Acl $carolKey).Access)
+        if ($rules.Count -eq 1 -and $rules[0].IdentityReference.Value -eq [Security.Principal.WindowsIdentity]::GetCurrent().Name -and (Get-Acl $carolKey).AreAccessRulesProtected) {
+            Write-Host 'PASS  key file is readable by its owner only' -ForegroundColor Green
+        } else { $script:failures++; Write-Host 'FAIL  key file access list is not owner-only' -ForegroundColor Red }
+        Test-Step 'key encrypt keeps the public key' 0 { & $crib key encrypt --in $aliceKey --out $aliceEnc } { param($o) $o -match [regex]::Escape($alicePub) } | Out-Null
+        Test-Step 'key encrypt refuses an encrypted key' 2 { & $crib key encrypt --in $aliceEnc --out $nope } | Out-Null
+        Test-Step 'sign with an encrypted key' 0 { & $crib sign --key $aliceEnc --manifest $manifest --dir $art --out $nope } | Out-Null
+        Remove-Item $nope
+        Write-Utf8 $passFile "not the passphrase`n"
+        Test-Step 'wrong passphrase is refused' 2 { & $crib sign --key $aliceEnc --manifest $manifest --dir $art --out $nope } { param($o) $o -match 'wrong passphrase' } | Out-Null
+    }
+    finally { Remove-Item Env:CRIB_PASSPHRASE_FILE }
+    # With no passphrase file and no terminal (stdin is a pipe), crib says how to give one.
+    Test-Step 'encrypted key with no passphrase source is refused' 2 { '' | & $crib sign --key $aliceEnc --manifest $manifest --dir $art --out $nope } { param($o) $o -match 'CRIB_PASSPHRASE_FILE' } | Out-Null
+
     # Sign. Bob's note carries an escape sequence that verify must not print raw.
     $alice = Join-Path $tmp 'alice.crib.json'
     $bob = Join-Path $tmp 'bob.crib.json'

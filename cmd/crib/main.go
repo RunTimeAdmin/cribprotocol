@@ -17,10 +17,11 @@ import (
 
 const usage = `crib %s: signed attestations for content-addressed archives
 
-  crib keygen --out <file>
+  crib keygen --out <file> [--encrypt]
+  crib key encrypt --in <plain key file> --out <file>
   crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
               [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
-  crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder>] [<sidecar>...]
+  crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder> [--state <file>]] [<sidecar>...]
   crib verify --policy <file> --manifest <m.json> --manifest-only [--log <folder>] [<sidecar>...]
   crib withdraw --key <file> --out <file> [--reason <text>] (--all | <sidecar>...)
 
@@ -31,6 +32,8 @@ const usage = `crib %s: signed attestations for content-addressed archives
 
 With --log and no sidecars named, verify uses the log's sidecars for --manifest's archive.
 verify exits 0 when the policy is met, 1 when it is not, 2 on bad input.
+An encrypted key's passphrase is asked for on the terminal, or read from the file named by
+CRIB_PASSPHRASE_FILE.
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -48,6 +51,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "keygen":
 		err = keygen(args[1:], stdout)
+	case "key":
+		err = keyCmd(args[1:], stdout)
 	case "sign":
 		err = sign(args[1:], stdout)
 	case "verify":
@@ -76,13 +81,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 func keygen(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	out := fs.String("out", "", "where to write the private key (refuses to overwrite)")
+	encrypt := fs.Bool("encrypt", false, "encrypt the key with a passphrase")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *out == "" || fs.NArg() != 0 {
 		return errors.New("keygen needs --out <file> and nothing else")
 	}
-	pub, err := attest.GenerateKeyFile(*out)
+	pass := ""
+	if *encrypt {
+		var err error
+		if pass, err = readPassphrase("passphrase for the new key: ", true); err != nil {
+			return err
+		}
+	}
+	pub, err := attest.GenerateKeyFile(*out, pass)
 	if err != nil {
 		return err
 	}
@@ -112,7 +125,7 @@ func sign(args []string, stdout io.Writer) error {
 	if *keyPath == "" || *out == "" || fs.NArg() != 0 {
 		return errors.New("sign needs --key and --out")
 	}
-	key, err := attest.ReadKeyFile(*keyPath)
+	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
 	if err != nil {
 		return err
 	}
@@ -358,7 +371,7 @@ func logCmd(args []string, stdout io.Writer) error {
 	if *dir == "" || *keyPath == "" {
 		return errors.New("log needs --dir and --key")
 	}
-	key, err := attest.ReadKeyFile(*keyPath)
+	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
 	if err != nil {
 		return err
 	}
@@ -463,7 +476,7 @@ func witnessCmd(args []string, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("--log-key %w", err)
 	}
-	key, err := attest.ReadKeyFile(*keyPath)
+	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
 	if err != nil {
 		return err
 	}
@@ -582,7 +595,7 @@ func withdrawCmd(args []string, stdout io.Writer) error {
 	if *keyPath == "" || *out == "" || (*all == (fs.NArg() > 0)) {
 		return errors.New("withdraw needs --key, --out, and either --all or the sidecars to withdraw")
 	}
-	key, err := attest.ReadKeyFile(*keyPath)
+	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
 	if err != nil {
 		return err
 	}
