@@ -37,7 +37,7 @@ python -I scripts/xverify.py --vectors testdata/vectors/withdrawals.json
 crib keygen --out <file>
 crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
             [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
-crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder>] [<sidecar>...]
+crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder> [--state <file>]] [<sidecar>...]
 crib withdraw --key <file> --out <file> [--reason <text>] (--all | <sidecar>...)
 
 crib log init   --dir <log folder> --origin <name> --key <file>

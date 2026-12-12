@@ -2,9 +2,6 @@ package tlog
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,15 +13,6 @@ import (
 // freshDir holds witnesses' refresh cosignatures, apart from the checkpoints, so a refresh
 // never replaces a first cosignature.
 const freshDir = "fresh"
-
-// WitnessState is what a witness remembers about one log between runs: the last checkpoint
-// it cosigned. It lives with the witness, never in the log folder.
-type WitnessState struct {
-	Origin string `json:"origin"`
-	LogKey string `json:"log_key"`
-	Size   uint64 `json:"size"`
-	Root   string `json:"root"`
-}
 
 type CosignInput struct {
 	Dir       string             // the log folder (a fresh pull of the log's git repo)
@@ -71,24 +59,13 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 		return cp, false, errors.New("entries.txt does not match the latest checkpoint")
 	}
 
-	logKey := "ed25519:" + hex.EncodeToString(in.LogKey)
-	st, err := loadState(in.StatePath)
+	st, err := LoadState(in.StatePath)
 	if err != nil {
 		return cp, false, err
 	}
 	if st != nil {
-		if st.Origin != in.Origin || st.LogKey != logKey {
-			return cp, false, errors.New("state file belongs to a different log or log key")
-		}
-		if cp.Size < st.Size {
-			return cp, false, fmt.Errorf("log shrank from %d to %d entries; refusing to cosign", st.Size, cp.Size)
-		}
-		old, err := base64.StdEncoding.Strict().DecodeString(st.Root)
-		if err != nil || len(old) != 32 {
-			return cp, false, errors.New("state file root is corrupt")
-		}
-		if TreeHash(entries[:st.Size]) != Hash(old) {
-			return cp, false, fmt.Errorf("the first %d entries no longer match the root this witness cosigned: history was rewritten; refusing to cosign", st.Size)
+		if err := st.CheckExtends(in.Origin, in.LogKey, entries); err != nil {
+			return cp, false, fmt.Errorf("%w; refusing to cosign", err)
 		}
 	}
 
@@ -124,9 +101,7 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 			return cp, false, err
 		}
 	}
-	next := WitnessState{Origin: in.Origin, LogKey: logKey, Size: cp.Size, Root: base64.StdEncoding.EncodeToString(cp.Root[:])}
-	data, _ := json.MarshalIndent(next, "", "  ")
-	return cp, refreshed, writeAtomic(in.StatePath, append(data, '\n'))
+	return cp, refreshed, SaveState(in.StatePath, in.Origin, in.LogKey, cp.Size, cp.Root)
 }
 
 // refresh puts sig, a cosignature of checkpoint n with the current time, into fresh/<size>:
@@ -208,19 +183,4 @@ func ReadFresh(dir string, size uint64, text string) (*Note, error) {
 
 func freshPath(dir string, size uint64) string {
 	return filepath.Join(dir, freshDir, strconv.FormatUint(size, 10))
-}
-
-func loadState(path string) (*WitnessState, error) {
-	data, err := readLimited(path, 4096)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var st WitnessState
-	if err := json.Unmarshal(data, &st); err != nil {
-		return nil, fmt.Errorf("state file: %w", err)
-	}
-	return &st, nil
 }
