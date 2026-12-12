@@ -11,6 +11,7 @@ import hashlib
 import html
 import io
 import os
+import re
 import shutil
 import sys
 import zipfile
@@ -82,6 +83,28 @@ def mascot():
         return f.read().strip()
 
 
+def readme_mascot():
+    """docs/crib-tag.svg: the tag drawing with the site's colours (light and dark) inside it, for
+    the README, where no page stylesheet reaches it. Built from crib-tag.svg and style.css, so it
+    cannot drift from the site; CI fails if the committed copy is not what this writes."""
+    with open(os.path.join(SITE, "style.css"), encoding="utf-8") as f:
+        css = f.read()
+    names = ("paper", "paper-deep", "ink", "ink-soft", "accent", "card", "mono")
+    light, dark = {}, {}
+    for name, value in re.findall(r"--([a-z-]+):\s*([^;]+);", css):
+        if name in names:
+            (dark if name in light else light)[name] = value.strip()
+    rules = re.findall(r"^\.crib-tag (\.t-[a-z]+ \{[^}]*\})", css, re.M)
+    if set(light) != set(names) or set(dark) != set(names) - {"mono"} or not rules:
+        sys.exit("style.css no longer has the colours or .crib-tag rules readme_mascot expects")
+    var = lambda d: " ".join(f"--{k}: {v};" for k, v in d.items())
+    style = (f"<style>svg {{ {var(light)} }} @media (prefers-color-scheme: dark) {{ svg {{ {var(dark)} }} }} "
+             + " ".join(rules) + "</style>")
+    svg = mascot().replace(' class="crib-tag"', "", 1)
+    head, _, body = svg.partition(">")
+    return f"{head}>\n  {style}{body}\n"
+
+
 def size_label(n):
     return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
 
@@ -112,6 +135,8 @@ def main():
         f.write(spec_page(index))
     with open(os.path.join(DIST, "keys.html"), "w", encoding="utf-8", newline="\n") as f:
         f.write(keys_page(index))
+    with open(os.path.join(REPO, "docs", "crib-tag.svg"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(readme_mascot())
     print(f"built {DIST}\n{ZIP_NAME} {len(data)} bytes sha256 {digest}")
 
 

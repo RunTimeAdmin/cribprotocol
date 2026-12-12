@@ -101,6 +101,7 @@ jobs:
             test -s "site/dist/$f" || { echo "site/dist/$f missing"; exit 1; }
           done
           if grep -l '{{' site/dist/*.html; then echo "unfilled placeholder"; exit 1; fi
+          git diff --exit-code docs/crib-tag.svg || { echo "docs/crib-tag.svg is out of date: run python -I site/build.py and commit it"; exit 1; }
 
   secrets:
     name: secret scan (gitleaks, full history)
