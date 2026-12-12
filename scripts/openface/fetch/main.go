@@ -1,7 +1,7 @@
 // Command fetch pulls one OpenFace archive and checks it three ways before anyone attests it:
 //
 //  1. OpenFace's own view: the manifest's canonical digest and its Ed25519 witness
-//     signatures, computed with OpenFace's own pkg/manifest code (pinned commit).
+//     signatures, computed with OpenFace's own pkg/manifest code (pinned release).
 //  2. The bytes: every file is downloaded from Hugging Face at the pinned revision and must
 //     match the manifest's size and SHA-256.
 //  3. Upstream: every file must match Hugging Face's own record for that revision (LFS
@@ -119,17 +119,14 @@ func run(repo, out string) error {
 		return err
 	}
 	say("openface  canonical digest %s", dhex)
-	// OpenFace's witness signature covers only the digest: witness_id and signed_at sit
-	// beside it unsigned, so anyone relaying the manifest can change them. Report witnesses
-	// by key, and show the name and time only as the manifest's unsigned claims.
-	trusted := ofmanifest.DefaultTrustedWitnessSet()
-	trustedKey := ""
-	for _, a := range om.Attestations {
-		ok := om.VerifyAttestation(a)
-		say("openface  witness key %s signature %s (unsigned claims: name %q, signed_at %s)", a.PublicKeyHex, okText(ok), a.WitnessID, a.SignedAt.Format(time.RFC3339))
-		if key := strings.ToLower(strings.TrimSpace(a.PublicKeyHex)); ok && trustedKey == "" && trusted[key] {
-			trustedKey = key
-		}
+	// A v1 witness signature covers only the digest: witness_id and signed_at sit beside it
+	// unsigned, so anyone relaying the manifest can change them. From v0.3.5 an attestation can
+	// also carry a v2 signature over both, which VerifyAttestation checks when present, along
+	// with refusing small-order and non-canonical keys. Report witnesses by key, and show the
+	// name and time as signed only when a v2 signature covers them.
+	lines, trustedKey := witnesses(&om, ofmanifest.DefaultTrustedWitnessSet())
+	for _, l := range lines {
+		say("%s", l)
 	}
 	if trustedKey != "" {
 		say("openface  signed by a default-trusted witness key: %s", trustedKey)
@@ -217,6 +214,26 @@ func run(repo, out string) error {
 	}
 	say("upstream  all %d files match huggingface.co at %s (%d by LFS sha256, %d by git blob sha1)", len(cm.Files), cm.Revision[:12], lfs, small)
 	return writeReport(out, report.String())
+}
+
+// witnesses reports each attestation by key, and returns the first valid one whose key is in
+// trusted.
+func witnesses(om *ofmanifest.Manifest, trusted map[string]bool) ([]string, string) {
+	var lines []string
+	trustedKey := ""
+	for _, a := range om.Attestations {
+		ok := om.VerifyAttestation(a)
+		claims := "unsigned claims"
+		if ok && strings.TrimSpace(a.SignatureV2Hex) != "" {
+			claims = "signed by v2"
+		}
+		lines = append(lines, fmt.Sprintf("openface  witness key %s signature %s (%s: name %q, signed_at %s)", a.PublicKeyHex, okText(ok), claims, a.WitnessID, a.SignedAt.Format(time.RFC3339)))
+		pk, canonical := ofmanifest.ParseCanonicalEd25519PublicKey(a.PublicKeyHex)
+		if key := hex.EncodeToString(pk[:]); ok && canonical && trustedKey == "" && trusted[key] {
+			trustedKey = key
+		}
+	}
+	return lines, trustedKey
 }
 
 type blobInfo struct {
