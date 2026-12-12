@@ -1,0 +1,30 @@
+# cribprotocol.com on Hostinger (LiteSpeed reads Apache .htaccess rules).
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # One canonical origin: HTTPS on the bare domain (www and http redirect).
+  RewriteCond %{HTTPS} !=on [OR]
+  RewriteCond %{HTTP_HOST} !^cribprotocol\.com$ [NC]
+  RewriteRule ^ https://cribprotocol.com%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+  # No scripts at all: the pages are plain HTML and one stylesheet.
+  Header always set Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests"
+
+  # Nothing has a content hash in its name, so browsers revalidate everything.
+  <FilesMatch "\.(html|css|svg)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  # A new vectors release gets a new file name.
+  <FilesMatch "\.zip$">
+    Header set Cache-Control "public, max-age=86400"
+  </FilesMatch>
+</IfModule>
