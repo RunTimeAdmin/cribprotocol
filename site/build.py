@@ -44,26 +44,36 @@ def vectors_zip():
     return buf.getvalue()
 
 
-def spec_page(index_html):
-    with open(os.path.join(REPO, "docs", "SPEC.md"), encoding="utf-8") as f:
+def md_page(index_html, source, page, title, description, note):
+    """A page rendered from a Markdown file in the repo, in the index page's head, header and footer."""
+    with open(os.path.join(REPO, *source.split("/")), encoding="utf-8") as f:
         body = markdown.markdown(f.read(), extensions=["fenced_code", "tables", "toc", "sane_lists"],
                                  output_format="html")
     head, _, rest = index_html.partition("<body>")
-    head = head.replace(
-        "<title>Crib Protocol: signed notes on what was checked</title>",
-        f"<title>Crib Protocol {VERSION} specification (draft)</title>")
-    head = head.replace('"https://cribprotocol.com/"', '"https://cribprotocol.com/spec.html"')
+    head = head.replace("<title>Crib Protocol: signed notes on what was checked</title>", f"<title>{title}</title>")
+    head = head.replace('"https://cribprotocol.com/"', f'"https://cribprotocol.com/{page}"')
     head = head.replace('<meta property="og:title" content="Crib Protocol">',
-                        f'<meta property="og:title" content="Crib Protocol {VERSION} specification (draft)">')
+                        f'<meta property="og:title" content="{title}">')
     head = head.replace(
         head[head.index('<meta name="description"'):head.index(">", head.index('<meta name="description"')) + 1],
-        f'<meta name="description" content="The Crib Protocol {VERSION} draft specification: sidecar format, verification, policy, witness log and withdrawals.">')
+        f'<meta name="description" content="{description}">')
     header = rest[:rest.index("<main")]
     header = header.replace('href="#how"', 'href="./#how"').replace('href="#limits"', 'href="./#limits"')
     footer = rest[rest.index('<footer class="site">'):]
-    note = ('<p class="note">Licensed under CC BY 4.0. Source: '
-            '<a href="https://github.com/RunTimeAdmin/cribprotocol/blob/main/docs/SPEC.md">docs/SPEC.md</a>.</p>')
+    note = (f'<p class="note">{note}Source: '
+            f'<a href="https://github.com/RunTimeAdmin/cribprotocol/blob/main/{source}">{source}</a>.</p>')
     return f'{head}<body class="spec">\n{header}<main id="main">\n{body}\n{note}\n</main>\n\n{footer}'
+
+
+def spec_page(index_html):
+    return md_page(index_html, "docs/SPEC.md", "spec.html", f"Crib Protocol {VERSION} specification (draft)",
+                   f"The Crib Protocol {VERSION} draft specification: sidecar format, verification, policy, witness log and withdrawals.",
+                   "Licensed under CC BY 4.0. ")
+
+
+def keys_page(index_html):
+    return md_page(index_html, "KEYS.md", "keys.html", "Crib keys",
+                   "The public keys the Crib project signs with, and how they are kept and replaced.", "")
 
 
 def mascot():
@@ -100,6 +110,8 @@ def main():
         f.write(page)
     with open(os.path.join(DIST, "spec.html"), "w", encoding="utf-8", newline="\n") as f:
         f.write(spec_page(index))
+    with open(os.path.join(DIST, "keys.html"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(keys_page(index))
     print(f"built {DIST}\n{ZIP_NAME} {len(data)} bytes sha256 {digest}")
 
 
