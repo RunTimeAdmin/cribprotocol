@@ -72,6 +72,12 @@ func ParsePolicy(data []byte) (*Policy, error) {
 				if w.Name == fields[1] {
 					return nil, fmt.Errorf("policy line %d: witness %s listed twice", line, fields[1])
 				}
+				// A cosignature does not sign the witness's name, so one witness's line can be
+				// copied under a second name by anyone. One key listed twice would then count
+				// as two witnesses.
+				if w.Key == fields[2] {
+					return nil, fmt.Errorf("policy line %d: witness %s has the same key as witness %s; one key is one witness", line, fields[1], w.Name)
+				}
 			}
 			p.Witnesses = append(p.Witnesses, NamedKey{Name: fields[1], Key: fields[2]})
 		case fields[0] == "threshold":
@@ -127,14 +133,14 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	if len(p.Keys) == 0 {
 		return nil, fmt.Errorf("policy lists no keys")
 	}
-	if p.FreshCount > 0 {
-		names := map[string]bool{}
-		for _, w := range p.Witnesses {
-			names[w.Name] = true
+	for _, w := range p.Witnesses {
+		if w.Key == p.LogKey {
+			return nil, fmt.Errorf("witness %s has the log's own key; a witness must be someone other than the log operator", w.Name)
 		}
-		if p.LogOrigin == "" || p.FreshCount > len(names) {
-			return nil, fmt.Errorf("log-fresh %d needs a log line and at least %d witness names", p.FreshCount, p.FreshCount)
-		}
+	}
+	// Witness keys are distinct (checked above), so counting witnesses counts keys.
+	if p.FreshCount > 0 && (p.LogOrigin == "" || p.FreshCount > len(p.Witnesses)) {
+		return nil, fmt.Errorf("log-fresh %d needs a log line and at least %d witnesses", p.FreshCount, p.FreshCount)
 	}
 	// Without freshness, an old copy of the log hides newer withdrawals, which is what
 	// require-log is for.

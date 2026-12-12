@@ -122,6 +122,8 @@ require-log                     count only sidecars in the log (needs a log-fres
 
 A sidecar **counts** when: it parses and its signature verifies (sections 2 and 3), its key is in the policy, it has no file mismatches (section 4), it reports `pass` for every `require-check`, it reports `fail` for no check at all, and, when the verifier reads a log, its attester has not withdrawn it (section 8). With `require-log`, it must also be in the log. With `log-fresh`, the verifier MUST refuse a log copy that is not fresh (section 7.3) and MUST refuse to verify without a log. An attester that reports a failure is not vouching for the files, whatever the policy asks for. A key counts at most once, however many sidecars it signed. The policy is **met** when the number of distinct counted keys is at least the threshold.
 
+A verifier MUST refuse a policy that lists one witness key under two names, or a witness with the log's own key. A cosignature does not sign the witness's name, so anyone could copy one witness's cosignature under a second name, and one key would count as two witnesses toward `log-fresh`. The same key may appear as an attester and a witness; that is the policy author's choice.
+
 Withdrawals only reach a verifier that reads the log. A consumer who wants them to always apply sets `require-log`, so a sidecar handed over outside the log cannot count.
 
 ## 6. Output safety

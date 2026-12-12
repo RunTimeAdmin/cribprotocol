@@ -347,8 +347,8 @@ func TestPayloadHashIgnoresEnvelopeSpacing(t *testing.T) {
 }
 
 func TestPolicyLogLines(t *testing.T) {
-	a, w := keyOf(newKey(t)), keyOf(newKey(t))
-	p, err := ParsePolicy([]byte(a + "\nlog cribprotocol.com/log/test " + w + "\nwitness wit-1 " + w + "\n"))
+	a, w, wk := keyOf(newKey(t)), keyOf(newKey(t)), keyOf(newKey(t))
+	p, err := ParsePolicy([]byte(a + "\nlog cribprotocol.com/log/test " + w + "\nwitness wit-1 " + wk + "\n"))
 	if err != nil || p.LogOrigin != "cribprotocol.com/log/test" || p.LogKey != w || len(p.Witnesses) != 1 {
 		t.Fatalf("log lines not parsed: %+v %v", p, err)
 	}

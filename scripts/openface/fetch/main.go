@@ -119,11 +119,20 @@ func run(repo, out string) error {
 		return err
 	}
 	say("openface  canonical digest %s", dhex)
+	// OpenFace's witness signature covers only the digest: witness_id and signed_at sit
+	// beside it unsigned, so anyone relaying the manifest can change them. Report witnesses
+	// by key, and show the name and time only as the manifest's unsigned claims.
+	trusted := ofmanifest.DefaultTrustedWitnessSet()
+	trustedKey := ""
 	for _, a := range om.Attestations {
-		say("openface  witness %s key %s signed_at %s signature %s", a.WitnessID, a.PublicKeyHex, a.SignedAt.Format(time.RFC3339), okText(om.VerifyAttestation(a)))
+		ok := om.VerifyAttestation(a)
+		say("openface  witness key %s signature %s (unsigned claims: name %q, signed_at %s)", a.PublicKeyHex, okText(ok), a.WitnessID, a.SignedAt.Format(time.RFC3339))
+		if key := strings.ToLower(strings.TrimSpace(a.PublicKeyHex)); ok && trustedKey == "" && trusted[key] {
+			trustedKey = key
+		}
 	}
-	if id, ok := om.VerifyTrustedWitness(ofmanifest.DefaultTrustedWitnessSet()); ok {
-		say("openface  signed by a default-trusted witness: %s", id)
+	if trustedKey != "" {
+		say("openface  signed by a default-trusted witness key: %s", trustedKey)
 	} else {
 		say("openface  NOT signed by either of the client's two default-trusted witness keys")
 	}
