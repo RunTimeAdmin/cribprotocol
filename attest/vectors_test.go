@@ -104,7 +104,7 @@ func vectorCases() []vecCase {
 
 	// signed: sign payload as-is (after edit) with alice's key and alice's keyid.
 	signed := func(payload string) string {
-		return vecEnvelope(dsse.Sign(alice, aliceKey, dsse.InTotoPayloadType, []byte(payload)))
+		return vecEnvelope(mustDSSE(alice, aliceKey, dsse.InTotoPayloadType, []byte(payload)))
 	}
 	// edit: a statement that breaks one rule, correctly signed, so only that rule fails.
 	edit := func(old, new string) func() string {
@@ -125,7 +125,7 @@ func vectorCases() []vecCase {
 			return strings.Replace(good, old, new, 1)
 		}
 	}
-	env := dsse.Sign(alice, aliceKey, dsse.InTotoPayloadType, full)
+	env := mustDSSE(alice, aliceKey, dsse.InTotoPayloadType, full)
 
 	return []vecCase{
 		{"good-minimal", "one subject, no checks", true, true, func() string { return signed(string(vecStatement(alice, false))) }},
@@ -200,7 +200,7 @@ func vectorCases() []vecCase {
 			return vecEnvelope(e)
 		}},
 		{"wrong-signer", "statement names alice, bob signed it", false, false, func() string {
-			return vecEnvelope(dsse.Sign(bob, aliceKey, dsse.InTotoPayloadType, full))
+			return vecEnvelope(mustDSSE(bob, aliceKey, dsse.InTotoPayloadType, full))
 		}},
 		{"keyid-mismatch", "keyid names bob, statement and signature are alice's", false, true, func() string {
 			e := env
@@ -218,7 +218,7 @@ func vectorCases() []vecCase {
 			return vecEnvelope(e)
 		}},
 		{"payload-type-json", "payloadType application/json, signed as such", false, true, func() string {
-			return vecEnvelope(dsse.Sign(alice, aliceKey, "application/json", full))
+			return vecEnvelope(mustDSSE(alice, aliceKey, "application/json", full))
 		}},
 		{"base64-line-break", "a line break inside the payload base64", false, false, func() string {
 			p := env.Payload
@@ -334,7 +334,7 @@ func withdrawalCases() []vecCase {
 		if err != nil {
 			panic(err)
 		}
-		return vecEnvelope(dsse.Sign(priv, w.Key, payloadType, payload))
+		return vecEnvelope(mustDSSE(priv, w.Key, payloadType, payload))
 	}
 	named := Withdrawal{Key: aliceKey, WithdrawnAt: "2026-12-13T09:00:00Z", Sidecars: []string{hex.EncodeToString(goodFull[:])},
 		Reason: "the licence check was wrong"}

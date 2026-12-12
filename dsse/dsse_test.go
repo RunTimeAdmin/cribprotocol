@@ -18,7 +18,10 @@ func TestPAESpecVector(t *testing.T) {
 func TestSignVerify(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	other, _, _ := ed25519.GenerateKey(rand.Reader)
-	env := Sign(priv, "k", InTotoPayloadType, []byte(`{"a":1}`))
+	env, err := Sign(priv, "k", InTotoPayloadType, []byte(`{"a":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	payload, err := DecodePayload(env)
 	if err != nil {
 		t.Fatal(err)

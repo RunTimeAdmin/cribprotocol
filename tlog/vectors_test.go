@@ -91,7 +91,7 @@ func buildLogVector(t *testing.T) (logVector, []byte) {
 	op, wit := vecKey("log-operator"), vecKey("witness")
 	cp := Checkpoint{Origin: vecOrigin, Size: uint64(len(entries)), Root: TreeHash(entries)}
 	body := cp.Body()
-	n := &Note{Text: body, Sigs: []SigLine{SignNote(vecOrigin, op, body), Cosign(vecWitness, wit, body, vecCosignTime)}}
+	n := &Note{Text: body, Sigs: []SigLine{mustSignNote(vecOrigin, op, body), mustCosign(vecWitness, wit, body, vecCosignTime)}}
 	v.Size, v.RootBase64 = cp.Size, base64.StdEncoding.EncodeToString(cp.Root[:])
 	v.LogKey, v.WitnessKey = "ed25519:"+hex.EncodeToString(pubOf(op)), "ed25519:"+hex.EncodeToString(pubOf(wit))
 	v.LogVerifierKey = vkey(vecOrigin, algEd25519, pubOf(op))

@@ -16,7 +16,7 @@ func FuzzParseNote(f *testing.F) {
 	seed := sha256.Sum256([]byte("crib fuzz note key"))
 	priv := ed25519.NewKeyFromSeed(seed[:])
 	body := Checkpoint{Origin: "cribprotocol.com/log/fuzz", Size: 3, Root: Hash{1}}.Body()
-	n := &Note{Text: body, Sigs: []SigLine{SignNote("cribprotocol.com/log/fuzz", priv, body), Cosign("w", priv, body, 1700000000)}}
+	n := &Note{Text: body, Sigs: []SigLine{mustSignNote("cribprotocol.com/log/fuzz", priv, body), mustCosign("w", priv, body, 1700000000)}}
 	f.Add(n.Bytes())
 	f.Add([]byte("x\n\n— a AAAA\n"))
 	pub := priv.Public().(ed25519.PublicKey)
