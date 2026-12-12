@@ -57,6 +57,9 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 	if err != nil {
 		return nil, err
 	}
+	if len(sizes) > len(entries)+1 {
+		return nil, fmt.Errorf("log has %d checkpoints for %d entries; there can be at most one per size", len(sizes), len(entries))
+	}
 	v := &View{Origin: origin, index: make(map[Hash]int, len(entries))}
 	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
 	var latestText string

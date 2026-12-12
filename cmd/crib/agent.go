@@ -33,7 +33,20 @@ func loadSigner(ref string) (crypto.Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connecting to ssh-agent: %w", err)
 	}
-	return agentSigner(conn, pub)
+	s, err := agentSigner(conn, pub)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	s.(*agentKey).conn = conn
+	return s, nil
+}
+
+// closeKey closes the ssh-agent connection behind key, if it has one.
+func closeKey(key crypto.Signer) {
+	if c, ok := key.(io.Closer); ok {
+		c.Close()
+	}
 }
 
 // agentKey signs with one Ed25519 key held in ssh-agent. For ssh-ed25519 the agent signs the
@@ -42,6 +55,14 @@ type agentKey struct {
 	client agent.Agent
 	key    ssh.PublicKey
 	pub    ed25519.PublicKey
+	conn   io.Closer // the agent connection; nil in tests that pass their own
+}
+
+func (k *agentKey) Close() error {
+	if k.conn == nil {
+		return nil
+	}
+	return k.conn.Close()
 }
 
 // agentSigner finds the agent key whose public key is pub.

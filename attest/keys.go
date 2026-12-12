@@ -82,11 +82,15 @@ func WriteKeyFile(path string, data []byte) error {
 		return fmt.Errorf("restricting %s to its owner: %w", path, err)
 	}
 	_, werr := f.Write(data)
-	cerr := f.Close()
-	if werr != nil {
-		return werr
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
 	}
-	return cerr
+	if werr != nil {
+		// Created above, so the partial file is this call's own. Left behind, it would look
+		// like a key and stop the next try with "file exists".
+		os.Remove(path)
+	}
+	return werr
 }
 
 // EncryptKey encrypts a key file's contents with a passphrase, as an armored age file (scrypt).

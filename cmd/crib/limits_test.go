@@ -101,3 +101,20 @@ func TestReaderRefusesLogPastBudget(t *testing.T) {
 		t.Fatalf("log past the budget read: %v", err)
 	}
 }
+
+// An add that the log refuses after the documents were published takes them back, so a
+// refused add leaves the folder as it was (third review, S-6).
+func TestLogAddRemovesDocumentsWhenAddFails(t *testing.T) {
+	w := newWorld(t)
+	// A stray checkpoint at the next size makes tlog.Add refuse after publishing.
+	if err := os.WriteFile(filepath.Join(w.log, "checkpoints", "1"), []byte("junk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := logState(t, w.log)
+	if _, _, err := logAdd(w.log, w.op, writeDocs(t, w.sign(key(t), ""))); err == nil {
+		t.Fatal("add over a stray checkpoint accepted")
+	}
+	if logState(t, w.log) != before {
+		t.Fatal("a refused add left its document in the log")
+	}
+}

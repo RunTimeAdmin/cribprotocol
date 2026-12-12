@@ -27,7 +27,7 @@ import (
 const (
 	entriesFile    = "entries.txt"
 	checkpointsDir = "checkpoints"
-	maxEntries     = 1 << 16 // see MaxPublishedBytes: a log that reaches it is full
+	maxEntries     = MaxEntries
 )
 
 // Init creates an empty log in dir with a signed size-0 checkpoint. It refuses to touch a
@@ -50,9 +50,15 @@ func Init(dir, origin string, signer crypto.Signer) (Checkpoint, error) {
 		return Checkpoint{}, fmt.Errorf("%s already holds a log or cannot be written: %w", dir, err)
 	}
 	if err := f.Close(); err != nil {
+		os.Remove(filepath.Join(dir, entriesFile))
 		return Checkpoint{}, err
 	}
-	return cp, writeNewCheckpoint(dir, cp.Size, n)
+	if err := writeNewCheckpoint(dir, cp.Size, n); err != nil {
+		// Without its checkpoint the folder is not a log, and entries.txt would stop a retry.
+		os.Remove(filepath.Join(dir, entriesFile))
+		return Checkpoint{}, err
+	}
+	return cp, nil
 }
 
 // Add appends entries not already in the log and signs a checkpoint for the new size.
@@ -72,6 +78,12 @@ func Add(dir string, signer crypto.Signer, add []Hash) (added int, cp Checkpoint
 	}
 	if !n.SignedBy(cp.Origin, pub) {
 		return 0, cp, errors.New("the latest checkpoint is not signed by this key")
+	}
+	if cp.Size < uint64(len(entries)) && TreeHash(entries[:cp.Size]) == cp.Root {
+		// entries.txt is replaced before the new checkpoint is written, so an add that stopped
+		// in between leaves exactly this. Signing the extra entries here would sign whatever is
+		// in the file now, so the operator decides.
+		return 0, cp, fmt.Errorf("entries.txt has %d entries but the latest checkpoint covers %d: an earlier add stopped before writing its checkpoint. Keep only the first %d lines of entries.txt and run the add again", len(entries), cp.Size, cp.Size)
 	}
 	if cp.Size != uint64(len(entries)) || TreeHash(entries) != cp.Root {
 		return 0, cp, errors.New("entries.txt does not match the latest checkpoint; refusing to append")
@@ -132,11 +144,14 @@ func writeNewCheckpoint(dir string, size uint64, n *Note) error {
 	if err != nil {
 		return fmt.Errorf("checkpoint for size %d: %w", size, err)
 	}
-	if _, err := f.Write(n.Bytes()); err != nil {
-		f.Close()
-		return err
+	_, werr := f.Write(n.Bytes())
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
 	}
-	return f.Close()
+	if werr != nil {
+		os.Remove(path) // created above; a partial checkpoint would block the next try
+	}
+	return werr
 }
 
 func checkpointPath(dir string, size uint64) string {
@@ -195,6 +210,11 @@ func Sizes(dir string) ([]uint64, error) {
 	}
 	if len(sizes) == 0 {
 		return nil, errors.New("log has no checkpoints")
+	}
+	// Sizes are distinct and none is past the last entry, so a log has at most maxEntries+1.
+	// Refused here, before any is read, so a folder of tiny files cannot force a read of each.
+	if len(sizes) > maxEntries+1 {
+		return nil, fmt.Errorf("log has %d checkpoints, more than a log of %d entries can", len(sizes), maxEntries)
 	}
 	sort.Slice(sizes, func(i, j int) bool { return sizes[i] < sizes[j] })
 	return sizes, nil

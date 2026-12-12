@@ -2,6 +2,7 @@ package tlog
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -23,24 +24,23 @@ func TestWitnessRefusesBackwardsClock(t *testing.T) {
 	}
 }
 
-// The state file remembers the last time even if the operator strips the cosignature from
-// the log, which would otherwise hide it from the witness.
+// The state file remembers the last time even if the operator removes fresh/, which would
+// otherwise hide the witness's newest cosignature from it. (A stripped checkpoint line is
+// refused on its own; see TestWitnessRefusesStrippedCosignature.)
 func TestWitnessRemembersLastTimeInState(t *testing.T) {
 	l := newLog(t, "a")
 	if _, err := l.cosign(5000); err != nil {
 		t.Fatal(err)
 	}
-	n, _, err := ReadCheckpoint(l.dir, 1)
-	if err != nil {
+	if _, err := l.cosign(7000); err != nil { // a refresh, in fresh/1
 		t.Fatal(err)
 	}
-	n.Sigs = n.Sigs[:1] // the log's own signature only
-	if err := os.WriteFile(checkpointPath(l.dir, 1), n.Bytes(), 0o644); err != nil {
+	if err := os.RemoveAll(filepath.Join(l.dir, freshDir)); err != nil {
 		t.Fatal(err)
 	}
 	l.add(t, "b")
-	if _, err := l.cosign(4000); err == nil {
-		t.Fatal("cosigned with the clock back, after the operator removed the earlier cosignature")
+	if _, err := l.cosign(6000); err == nil || !strings.Contains(err.Error(), "before this witness's last cosignature") {
+		t.Fatalf("cosigned with the clock before a refresh the operator removed: %v", err)
 	}
 }
 

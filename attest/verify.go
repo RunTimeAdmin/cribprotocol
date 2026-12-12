@@ -65,6 +65,9 @@ func checkSignature(env dsse.Envelope, payload []byte, key string) error {
 // the same however the envelope JSON is spaced. It is the sidecar's entry in a witness log.
 // It does not check the signature; call ParseSidecar for that.
 func PayloadHash(data []byte) ([32]byte, error) {
+	if len(data) > MaxSidecarBytes {
+		return [32]byte{}, fmt.Errorf("envelope is larger than %d MiB", MaxSidecarBytes>>20)
+	}
 	var env dsse.Envelope
 	if err := strictUnmarshal(data, &env, envelopeKeys); err != nil {
 		return [32]byte{}, fmt.Errorf("envelope: %w", err)
@@ -147,6 +150,11 @@ func Evaluate(p *Policy, dir string, m *Manifest, sidecars []Sidecar) (*Report, 
 // EvaluateWithLog is Evaluate plus what a verified witness log says. With facts, withdrawn
 // sidecars do not count; with require-log in the policy, sidecars not in the log do not count.
 func EvaluateWithLog(p *Policy, dir string, m *Manifest, sidecars []Sidecar, facts *LogFacts) (*Report, error) {
+	// ParsePolicy never makes a zero threshold, but a Policy built by hand would: with 0,
+	// every result, even no sidecars at all, would be reported as met.
+	if p.Threshold < 1 {
+		return nil, errors.New("the policy threshold must be 1 or more")
+	}
 	if p.RequireLog && facts == nil {
 		return nil, errors.New("the policy says require-log; pass the log with --log")
 	}
