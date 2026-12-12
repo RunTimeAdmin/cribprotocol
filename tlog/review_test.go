@@ -25,7 +25,7 @@ func TestTreeBuilderMatchesTreeHash(t *testing.T) {
 
 func TestNoteRefusesCarriageReturn(t *testing.T) {
 	body := Checkpoint{Origin: origin, Size: 1, Root: entry("a")}.Body()
-	good := (&Note{Text: body, Sigs: []SigLine{SignNote(origin, newKey(t), body)}}).Bytes()
+	good := (&Note{Text: body, Sigs: []SigLine{mustSignNote(origin, newKey(t), body)}}).Bytes()
 	bad := strings.Replace(string(good), "\n", "\r\n", 1)
 	if _, err := ParseNote([]byte(bad)); err == nil {
 		t.Error("note with a carriage return accepted")
@@ -40,7 +40,7 @@ func TestNoteRefusesCarriageReturn(t *testing.T) {
 func TestOnlyFirstMatchingSignatureLine(t *testing.T) {
 	k := newKey(t)
 	body := Checkpoint{Origin: origin, Size: 1, Root: entry("a")}.Body()
-	real := SignNote(origin, k, body)
+	real := mustSignNote(origin, k, body)
 	decoy := real
 	decoy.Blob = make([]byte, len(real.Blob))
 	if !(&Note{Text: body, Sigs: []SigLine{real, decoy}}).SignedBy(origin, pubOf(k)) {

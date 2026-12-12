@@ -68,6 +68,8 @@ A key file is readable by its owner only. On Windows, crib sets an access list w
 
 `keygen --encrypt` and `key encrypt` write the key as a passphrase-encrypted [age](https://age-encryption.org) file, which `age -d` can also decrypt. `key encrypt` leaves the plain file in place: check that the new one works, then delete the old one yourself. crib asks for the passphrase on the terminal. For a run with no terminal, such as a scheduled witness, put the passphrase in a file readable only by you and name it in `CRIB_PASSPHRASE_FILE`.
 
+To keep the key out of any file crib reads, hold it in ssh-agent and pass `--key ssh-agent:ed25519:<public key hex>` wherever a key file goes. crib asks the agent to sign and never sees the private key. The agent must hold an Ed25519 key: crib finds it through `SSH_AUTH_SOCK`, or on Windows through the OpenSSH agent service. Every signature the agent returns is checked before crib uses it.
+
 ## Licence
 
 Copyright 2026 Crib Protocol contributors.

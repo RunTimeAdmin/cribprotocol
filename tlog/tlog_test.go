@@ -178,10 +178,14 @@ func TestWitnessRefusesRewrittenHistory(t *testing.T) {
 		b.WriteString(hex.EncodeToString(e[:]) + "\n")
 	}
 	os.WriteFile(filepath.Join(l.dir, entriesFile), []byte(b.String()), 0o644)
-	if err := writeNewCheckpoint(l.dir, Checkpoint{Origin: origin, Size: 3, Root: TreeHash(rewritten)}, l.op); err != nil {
+	n, err := signCheckpoint(Checkpoint{Origin: origin, Size: 3, Root: TreeHash(rewritten)}, l.op)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := l.cosign(2000)
+	if err := writeNewCheckpoint(l.dir, 3, n); err != nil {
+		t.Fatal(err)
+	}
+	_, err = l.cosign(2000)
 	if err == nil || !strings.Contains(err.Error(), "rewritten") {
 		t.Fatalf("rewritten history was cosigned: %v", err)
 	}
@@ -287,7 +291,7 @@ func TestParseStrict(t *testing.T) {
 			t.Errorf("ParseBody accepted %q", bad)
 		}
 	}
-	good := string((&Note{Text: body, Sigs: []SigLine{SignNote(origin, newKey(t), body)}}).Bytes())
+	good := string((&Note{Text: body, Sigs: []SigLine{mustSignNote(origin, newKey(t), body)}}).Bytes())
 	if _, err := ParseNote([]byte(good)); err != nil {
 		t.Fatalf("control note: %v", err)
 	}
@@ -311,3 +315,20 @@ func TestInitRefusesExistingLog(t *testing.T) {
 }
 
 func hexLine(h Hash) string { return hex.EncodeToString(h[:]) + "\n" }
+
+// mustSignNote and mustCosign sign with an in-memory key, which cannot fail.
+func mustSignNote(name string, priv ed25519.PrivateKey, text string) SigLine {
+	s, err := SignNote(name, priv, text)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+func mustCosign(name string, priv ed25519.PrivateKey, text string, t uint64) SigLine {
+	s, err := Cosign(name, priv, text, t)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}

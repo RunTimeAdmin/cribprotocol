@@ -4,11 +4,14 @@ package dsse
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 )
 
 // InTotoPayloadType is the payload type for an in-toto Statement.
@@ -40,14 +43,18 @@ func PAE(payloadType string, payload []byte) []byte {
 	return b.Bytes()
 }
 
-// Sign returns an envelope carrying payload and one Ed25519 signature over its PAE.
-func Sign(priv ed25519.PrivateKey, keyID, payloadType string, payload []byte) Envelope {
-	sig := ed25519.Sign(priv, PAE(payloadType, payload))
+// Sign returns an envelope carrying payload and one Ed25519 signature over its PAE. The key may
+// be in memory or held elsewhere, such as in ssh-agent.
+func Sign(signer crypto.Signer, keyID, payloadType string, payload []byte) (Envelope, error) {
+	sig, err := edsign.Sign(signer, PAE(payloadType, payload))
+	if err != nil {
+		return Envelope{}, err
+	}
 	return Envelope{
 		PayloadType: payloadType,
 		Payload:     base64.StdEncoding.EncodeToString(payload),
 		Signatures:  []Signature{{KeyID: keyID, Sig: base64.StdEncoding.EncodeToString(sig)}},
-	}
+	}, nil
 }
 
 // decodeB64 accepts only canonical standard base64. Go's decoder skips CR and LF even in

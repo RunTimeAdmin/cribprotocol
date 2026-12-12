@@ -1,7 +1,7 @@
 package attest
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/RunTimeAdmin/cribprotocol/dsse"
+	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 )
 
 // SignInput is what an attester supplies. At least one of Manifest and Dir is required.
@@ -18,7 +19,7 @@ import (
 //   - Both: subjects come from the manifest, crib hashes Dir, refuses on any mismatch, and
 //     records hashes.recomputed itself.
 type SignInput struct {
-	Key      ed25519.PrivateKey
+	Key      crypto.Signer // in memory, or held elsewhere such as in ssh-agent
 	Manifest *Manifest
 	Dir      string
 	Checks   []Check
@@ -32,15 +33,16 @@ type SignInput struct {
 
 // BuildStatement assembles and validates the statement an attester is about to sign.
 func BuildStatement(in SignInput) (*Statement, error) {
-	if len(in.Key) != ed25519.PrivateKeySize {
-		return nil, errors.New("no signing key")
+	pub, err := edsign.Public(in.Key)
+	if err != nil {
+		return nil, err
 	}
 	if in.ManifestDigest != "" && in.Manifest == nil {
 		return nil, errors.New("a manifest digest needs the manifest it belongs to")
 	}
 	st := &Statement{Type: StatementType, PredicateType: PredicateType}
 	p := &st.Predicate
-	p.Attester = Attester{Key: FormatPublicKey(in.Key.Public().(ed25519.PublicKey)), NameHint: in.NameHint}
+	p.Attester = Attester{Key: FormatPublicKey(pub), NameHint: in.NameHint}
 	p.AttestedAt = in.Now.UTC().Truncate(time.Second).Format(time.RFC3339)
 	p.Checks = []Check{}
 
@@ -94,15 +96,22 @@ func BuildStatement(in SignInput) (*Statement, error) {
 }
 
 // Seal signs a statement and returns the sidecar file bytes.
-func Seal(st *Statement, priv ed25519.PrivateKey) ([]byte, error) {
-	if FormatPublicKey(priv.Public().(ed25519.PublicKey)) != st.Predicate.Attester.Key {
+func Seal(st *Statement, signer crypto.Signer) ([]byte, error) {
+	pub, err := edsign.Public(signer)
+	if err != nil {
+		return nil, err
+	}
+	if FormatPublicKey(pub) != st.Predicate.Attester.Key {
 		return nil, errors.New("signing key is not the statement's attester key")
 	}
 	payload, err := json.Marshal(st)
 	if err != nil {
 		return nil, err
 	}
-	env := dsse.Sign(priv, st.Predicate.Attester.Key, dsse.InTotoPayloadType, payload)
+	env, err := dsse.Sign(signer, st.Predicate.Attester.Key, dsse.InTotoPayloadType, payload)
+	if err != nil {
+		return nil, err
+	}
 	out, err := json.MarshalIndent(env, "", "  ")
 	if err != nil {
 		return nil, err
