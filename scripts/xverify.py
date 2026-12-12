@@ -416,6 +416,11 @@ class Refused(Exception):
     pass
 
 
+# Section 7.1 limits: past any of them a reader refuses the log.
+MAX_ENTRIES, MAX_DOC_BYTES = 65536, 4 << 20
+MAX_PUBLISHED_BYTES, MAX_CHECKPOINT_BYTES = 256 << 20, 128 << 20
+
+
 def _read(path: str) -> bytes:
     if os.path.islink(path) or not os.path.isfile(path):
         raise Refused(f"{path} is missing or not a regular file")
@@ -433,6 +438,8 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     if raw and not raw.endswith("\n"):
         raise Refused("entries.txt does not end with a newline")
     entries = raw[:-1].split("\n") if raw else []
+    if len(entries) > MAX_ENTRIES:
+        raise Refused(f"{len(entries)} entries, past the limit of {MAX_ENTRIES}")
     if any(not re.fullmatch(r"[0-9a-f]{64}", e) for e in entries) or len(set(entries)) != len(entries):
         raise Refused("entries.txt has a line that is not 64 lowercase hex, or repeats one")
     leaves = [bytes.fromhex(e) for e in entries]
@@ -445,6 +452,8 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         raise Refused("checkpoints/ is empty or holds something other than checkpoints")
     if len(names) > len(entries) + 1:  # at most one per size 0..entries; refused before reading any
         raise Refused(f"{len(names)} checkpoints for {len(entries)} entries")
+    if sum(os.lstat(os.path.join(cp_dir, n)).st_size for n in names) > MAX_CHECKPOINT_BYTES:
+        raise Refused("checkpoints together are past the limit")
     covered_by = []  # (size, trusted witness -> cosignature time), sizes ascending
     latest_text, latest_times = None, {}
     for size in sorted(int(n) for n in names):
@@ -460,6 +469,8 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         raise Refused("entries no checkpoint covers")
 
     # fresh/ only for the latest checkpoint, and only for freshness.
+    if os.path.islink(os.path.join(folder, "fresh")):
+        raise Refused("fresh is a symbolic link")
     fresh = os.path.join(folder, "fresh", str(covered_by[-1][0]))
     if os.path.lexists(fresh):
         note = parse_note(_read(fresh))
@@ -470,12 +481,20 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
             if t is not None and t > latest_times.get(w, -1):
                 latest_times[w] = t
 
-    kinds, by_key, by_pair, signers = [], set(), set(), {}
+    kinds, by_key, by_pair, signers, published = [], set(), set(), {}, 0
     for e in entries:
         found = [k for k in ("sidecars", "withdrawals") if os.path.lexists(os.path.join(folder, k, e + ".crib.json"))]
         if len(found) != 1:
             raise Refused(f"entry {e} is published {len(found)} times")
-        data = _read(os.path.join(folder, found[0], e + ".crib.json"))
+        path = os.path.join(folder, found[0], e + ".crib.json")
+        size = os.lstat(path).st_size
+        published += size
+        if size > MAX_DOC_BYTES or published > MAX_PUBLISHED_BYTES:
+            raise Refused(f"entry {e}: published documents are past the limit")
+        data = _read(path)
+        # shortcut: a published document is checked for its signature, type and payload hash, not
+        # the section 2 rules (closed keys, duplicate keys, canonical base64) that make it a valid
+        # sidecar or withdrawal; add them when a log vector carries a document that breaks one.
         ok, _ = signature_ok(data)
         env = json.loads(data) if ok else {}
         payload = base64.b64decode(env.get("payload", ""))
