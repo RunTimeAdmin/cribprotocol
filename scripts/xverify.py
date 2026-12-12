@@ -347,18 +347,25 @@ def parse_policy(text: str):
     return pol
 
 
-def counted_keys(pol, sidecars: list[bytes], manifest) -> set[str]:
+def counted_keys(pol, sidecars: list[bytes], manifest, log=None) -> set[str]:
     """The trusted keys with at least one sidecar that counts, evaluated against a manifest
-    only (no folder, no log). The vectors are valid sidecars; only their signatures are
-    re-checked here, the statement rules are the sidecar vectors' job."""
+    only (no folder). With log (what read_log returns), sidecars their own key withdrew do
+    not count, and with require-log neither do sidecars missing from the log. The vectors are
+    valid sidecars; only their signatures are re-checked here, the statement rules are the
+    sidecar vectors' job."""
     files = {f["path"]: f["sha256"] for f in manifest["files"]}
     counted = set()
     for data in sidecars:
         ok, _ = signature_ok(data)
         if not ok:
             continue
-        st = json.loads(base64.b64decode(json.loads(data)["payload"]))
+        payload = base64.b64decode(json.loads(data)["payload"])
+        st = json.loads(payload)
         pred = st["predicate"]
+        if log is not None:
+            h = hashlib.sha256(payload).hexdigest()
+            if withdrawn(log, h, pred["attester"]["key"]) or (pol["require_log"] and h not in log["entries"]):
+                continue
         key = pred["attester"]["key"]
         subjects = {s["name"]: s["digest"]["sha256"] for s in st["subject"]}
         archive = pred.get("archive") or {}
@@ -398,9 +405,157 @@ def check_policy(index_path: str) -> bool:
     return bad == 0
 
 
+# --- Log folders (sections 7.1 to 7.3 and 8) ---
+
+SIDECAR_TYPE = "application/vnd.in-toto+json"
+WITHDRAWAL_TYPE = "application/vnd.cribprotocol.withdrawal+json"
+
+
+class Refused(Exception):
+    pass
+
+
+def _read(path: str) -> bytes:
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise Refused(f"{path} is missing or not a regular file")
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, bytes]) -> dict:
+    """Reads a log folder as section 7.3 says, raising Refused if a reader must refuse it.
+    Returns the entries in order, each entry's earliest trusted cosignature time, each trusted
+    witness's freshness time on the latest checkpoint, and the withdrawals."""
+    raw = _read(os.path.join(folder, "entries.txt")).decode("ascii", "replace")
+    if raw and not raw.endswith("\n"):
+        raise Refused("entries.txt does not end with a newline")
+    entries = raw[:-1].split("\n") if raw else []
+    if any(not re.fullmatch(r"[0-9a-f]{64}", e) for e in entries) or len(set(entries)) != len(entries):
+        raise Refused("entries.txt has a line that is not 64 lowercase hex, or repeats one")
+    leaves = [bytes.fromhex(e) for e in entries]
+
+    cp_dir = os.path.join(folder, "checkpoints")
+    if os.path.islink(cp_dir) or not os.path.isdir(cp_dir):
+        raise Refused("no checkpoints folder")
+    names = os.listdir(cp_dir)
+    if not names or any(not re.fullmatch(r"0|[1-9][0-9]*", n) for n in names):
+        raise Refused("checkpoints/ is empty or holds something other than checkpoints")
+    covered_by = []  # (size, earliest trusted cosignature time or None)
+    latest_text, latest_times = None, {}
+    for size in sorted(int(n) for n in names):
+        note = parse_note(_read(os.path.join(cp_dir, str(size))))
+        cp = parse_checkpoint(note[0]) if note else None
+        if (cp is None or cp[1] != size or cp[0] != origin or not signed_by(note, origin, log_pub)
+                or size > len(leaves) or tree_hash(leaves[:size]) != cp[2]):
+            raise Refused(f"checkpoint {size} is not a valid checkpoint of these entries by the log key")
+        times = {w: t for w, pub in witnesses.items() if (t := cosigned_at(note, w, pub)) is not None}
+        covered_by.append((size, min(times.values()) if times else None))
+        latest_text, latest_times = note[0], times
+    if covered_by[-1][0] != len(leaves):
+        raise Refused("entries no checkpoint covers")
+
+    # fresh/ only for the latest checkpoint, and only for freshness.
+    fresh = os.path.join(folder, "fresh", str(covered_by[-1][0]))
+    if os.path.lexists(fresh):
+        note = parse_note(_read(fresh))
+        if note is None or note[0] != latest_text:
+            raise Refused("fresh/ for the latest checkpoint is not a copy of it")
+        for w, pub in witnesses.items():
+            t = cosigned_at(note, w, pub)
+            if t is not None and t > latest_times.get(w, -1):
+                latest_times[w] = t
+
+    kinds, by_key, by_pair, signers = [], set(), set(), {}
+    for e in entries:
+        found = [k for k in ("sidecars", "withdrawals") if os.path.lexists(os.path.join(folder, k, e + ".crib.json"))]
+        if len(found) != 1:
+            raise Refused(f"entry {e} is published {len(found)} times")
+        data = _read(os.path.join(folder, found[0], e + ".crib.json"))
+        ok, _ = signature_ok(data)
+        env = json.loads(data) if ok else {}
+        payload = base64.b64decode(env.get("payload", ""))
+        want = SIDECAR_TYPE if found[0] == "sidecars" else WITHDRAWAL_TYPE
+        if not ok or env.get("payloadType") != want or hashlib.sha256(payload).hexdigest() != e:
+            raise Refused(f"entry {e}: published document is not a valid {found[0][:-1]} for it")
+        doc = json.loads(payload)
+        kinds.append(found[0][:-1])
+        if found[0] == "withdrawals":
+            if doc.get("all_by_key"):
+                by_key.add(doc["key"])
+            by_pair.update((h, doc["key"]) for h in doc.get("sidecars", []))
+        else:
+            signers[e] = doc["predicate"]["attester"]["key"]
+
+    def bound(i):
+        times = [t for size, t in covered_by if size > i and t is not None]
+        return min(times) if times else None
+
+    return {"entries": entries, "kinds": kinds, "witnessed_at": [bound(i) for i in range(len(entries))],
+            "latest": latest_times, "by_key": by_key, "by_pair": by_pair, "signers": signers}
+
+
+def withdrawn(log: dict, entry: str, key: str) -> bool:
+    """A withdrawal applies only to sidecars signed by its own key (section 8)."""
+    return key in log["by_key"] or (entry, key) in log["by_pair"]
+
+
+def fresh_witnesses(log: dict, now: int, max_age: int) -> int:
+    """Trusted witnesses whose newest time on the latest checkpoint is within max_age, and no
+    more than 5 minutes ahead of now (section 7.3)."""
+    return sum(1 for t in log["latest"].values() if now - max_age <= t <= now + 300)
+
+
+def check_logs(index_path: str) -> bool:
+    folder = os.path.splitext(index_path)[0]
+    with open(index_path, encoding="utf-8") as f:
+        idx = json.load(f)
+    witnesses = {w: key_bytes(k) for w, k in idx["witnesses"].items()}
+    names = {k: n for n, k in idx["keys"].items()}
+    with open(os.path.join(folder, idx["manifest"]), encoding="utf-8") as f:
+        manifest = json.load(f)
+    with open(os.path.join(folder, idx["unlogged"]), "rb") as f:
+        unlogged = f.read()
+    bad = 0
+    for c in idx["cases"]:
+        problems = []
+        dir_ = os.path.join(folder, c["dir"])
+        try:
+            log = read_log(dir_, idx["origin"], key_bytes(idx["log_key"]), witnesses)
+        except Refused as e:
+            log, why = None, str(e)
+        if (log is not None) != c["log_valid"]:
+            problems.append(f"log_valid {c['log_valid']}, python says {log is not None}" + ("" if log else f" ({why})"))
+        if log is not None and c["log_valid"]:
+            got_entries = [{"entry": e, "kind": k, **({"witnessed_at": t} if t is not None else {})}
+                           for e, k, t in zip(log["entries"], log["kinds"], log["witnessed_at"])]
+            if got_entries != c["entries"]:
+                problems.append(f"entries {got_entries}")
+            if log["latest"] != c["latest"]:
+                problems.append(f"latest {log['latest']}")
+            got_withdrawn = sorted(e for e, key in log["signers"].items() if withdrawn(log, e, key))
+            if got_withdrawn != c["withdrawn"]:
+                problems.append(f"withdrawn {got_withdrawn}")
+            for fc in c.get("fresh_checks", []):
+                n = fresh_witnesses(log, fc["now"], fc["max_age_seconds"])
+                if n != fc["fresh_witnesses"]:
+                    problems.append(f"fresh at {fc['now']} max {fc['max_age_seconds']}s: {n}")
+            for i, pc in enumerate(c.get("policy_checks", [])):
+                pol = parse_policy(pc["policy"])
+                docs = [unlogged] + [_read(os.path.join(dir_, "sidecars", e + ".crib.json")) for e in log["signers"]]
+                keys = counted_keys(pol, docs, manifest, log) if pol else set()
+                got = (sorted(names.get(k, k) for k in keys), len(keys) >= pol["threshold"] if pol else None)
+                if got != (pc["counted"], pc["met"]):
+                    problems.append(f"policy {i}: counted {got[0]} met {got[1]}")
+        for p in problems:
+            print(f"DISAGREE {c['dir']}: {p}")
+        bad += bool(problems)
+    print(f"{len(idx['cases']) - bad} of {len(idx['cases'])} log folders agree")
+    return bad == 0
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--vectors":
-        check_index = {"log.json": check_log, "notes.json": check_notes, "policy.json": check_policy}
+        check_index = {"log.json": check_log, "notes.json": check_notes, "policy.json": check_policy, "logs.json": check_logs}
         sys.exit(0 if check_index.get(os.path.basename(sys.argv[2]), check_vectors)(sys.argv[2]) else 1)
     if len(sys.argv) < 2:
         sys.exit(__doc__)

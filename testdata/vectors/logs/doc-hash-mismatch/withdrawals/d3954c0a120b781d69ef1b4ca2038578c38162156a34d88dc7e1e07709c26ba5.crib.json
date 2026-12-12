@@ -1,0 +1,10 @@
+{
+  "payloadType": "application/vnd.cribprotocol.withdrawal+json",
+  "payload": "eyJfdHlwZSI6Imh0dHBzOi8vY3JpYnByb3RvY29sLmNvbS93aXRoZHJhd2FsL3YwLjEiLCJrZXkiOiJlZDI1NTE5OjEwY2JlY2JiNDU0MjA3YmM1ODVhNzc2ODQyMWIzMjZkNDYzZDc2YTBiOWNhZWZjYmVkNWQyOGJjNzlhMzE5YTQiLCJ3aXRoZHJhd25fYXQiOiIyMDI2LTEyLTExVDEzOjAwOjAwWiIsImFsbF9ieV9rZXkiOnRydWV9",
+  "signatures": [
+    {
+      "keyid": "ed25519:10cbecbb454207bc585a7768421b326d463d76a0b9caefcbed5d28bc79a319a4",
+      "sig": "h6Mqj1XztRN3eibbZK7oOZkP8RoWOUZAvSKt10s031IEWthIfmOxqMGB6pQVoXrpOAsQG75hbTQz0qvTcGaCDA=="
+    }
+  ]
+}

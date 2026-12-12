@@ -100,7 +100,7 @@ go build ./cmd/crib
   <h2>Spec and test vectors</h2>
   <ul class="files">
     <li><a href="spec.html">Crib Protocol v0.1</a>, the draft specification.</li>
-    <li><a href="{{VECTORS_ZIP}}">Test vectors</a> ({{VECTORS_SIZE}}): 47 sidecars, 5 withdrawals, a witness log, 20 checkpoint notes and 33 policies, each marked with what a verifier must conclude. Many of the invalid ones carry good signatures, so a verifier that checks only signatures fails the set.<br>
+    <li><a href="{{VECTORS_ZIP}}">Test vectors</a> ({{VECTORS_SIZE}}): 47 sidecars, 5 withdrawals, 20 checkpoint notes, 33 policies and 21 witness-log folders, each marked with what a verifier must conclude. Many of the invalid ones carry good signatures, so a verifier that checks only signatures fails the set.<br>
       <span class="hash">SHA-256 {{VECTORS_SHA256}}</span></li>
     <li><a href="https://github.com/RunTimeAdmin/cribprotocol">Source on GitHub</a>: the <code>crib</code> tool in Go, and a separate Python checker that shares no code with it.</li>
   </ul>
