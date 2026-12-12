@@ -401,7 +401,7 @@ func witnessCmd(args []string, stdout io.Writer) error {
 		return err
 	}
 	if refreshed {
-		fmt.Fprintf(stdout, "refreshed %s's cosignature on checkpoint %d of %s\n", *name, cp.Size, cp.Origin)
+		fmt.Fprintf(stdout, "refreshed %s's cosignature on checkpoint %d of %s (in fresh/; the first one is kept)\n", *name, cp.Size, cp.Origin)
 	} else {
 		fmt.Fprintf(stdout, "cosigned checkpoint %d of %s as %s\n", cp.Size, cp.Origin, *name)
 	}

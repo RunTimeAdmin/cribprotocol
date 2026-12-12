@@ -115,8 +115,8 @@ threshold N                     distinct trusted attesters needed (default 1, at
 require-check <type>            a known check every counted sidecar must report as pass
 log <origin> ed25519:<64 hex>   the witness log to consult, and its key (at most one)
 witness <name> ed25519:<64 hex> a witness whose cosignatures this verifier believes
-log-fresh N <max-age>           the log's latest checkpoint must carry cosignatures from N of
-                                these witnesses, each no older than max-age (a Go duration: 24h, 90m)
+log-fresh N <max-age>           the log's latest checkpoint must be cosigned by N of these
+                                witnesses, each no older than max-age (a Go duration: 24h, 90m)
 require-log                     count only sidecars in the log (needs a log-fresh line)
 ```
 
@@ -147,7 +147,7 @@ The log proves that a sidecar existed no later than a time someone other than th
 
 - Every entry's document is published in the log: `sidecars/<entry hex>.crib.json` or `withdrawals/<entry hex>.crib.json`, exactly one of the two. Its payload SHA-256 MUST equal the entry, and it MUST be a valid sidecar or withdrawal. So the log is where verifiers find sidecars, and an operator or attester cannot log a hash and keep the sidecar back.
 
-The prototype stores a log as a folder: `entries.txt` (one lowercase hex entry per line), `checkpoints/<size>` (one note per size), `sidecars/` and `withdrawals/`. Readers MUST refuse a log whose `entries.txt` or `checkpoints` is a symbolic link, since a pulled repo could point them anywhere.
+The prototype stores a log as a folder: `entries.txt` (one lowercase hex entry per line), `checkpoints/<size>` (one note per size), `fresh/<size>` (refresh cosignatures, see 7.2), `sidecars/` and `withdrawals/`. Readers MUST refuse a log whose `entries.txt`, `checkpoints`, `fresh` or `fresh/<size>` is a symbolic link, since a pulled repo could point them anywhere.
 
 ### 7.2 Witness rules
 
@@ -159,7 +159,9 @@ A witness pins one log's origin and key, and remembers the last size and root it
 4. the first (last size) entries still give the root it cosigned;
 5. every entry has its published document, valid, with a matching payload hash.
 
-A witness runs on a schedule, and cosigns the latest checkpoint each time, even when the log has not grown: it replaces its own earlier cosignature on that checkpoint with one carrying the current time (never an earlier one). A recent cosignature is how verifiers tell a current copy of the log from an old one.
+A witness runs on a schedule, and cosigns the latest checkpoint each time, even when the log has not grown. A recent cosignature is how verifiers tell a current copy of the log from an old one.
+
+A witness MUST NOT replace or remove its first cosignature on a checkpoint: that cosignature's time is the bound verifiers report (7.3), and replacing it would move the bound later every time the witness ran. When it cosigns a checkpoint it has already cosigned, it writes the new cosignature to `fresh/<size>` instead. That file is a signed note with exactly the checkpoint's text, the log's signature, and each witness's newest refresh cosignature (never one older than the witness's line already there). It is a separate file so that a witness refreshing never rewrites the checkpoint.
 
 If any check fails it MUST refuse and SHOULD tell people, because a log that shrank, rewrote history or hid a document is lying to someone.
 
@@ -167,7 +169,9 @@ If any check fails it MUST refuse and SHOULD tell people, because a log that shr
 
 A verifier with a `log` policy line checks every checkpoint, in increasing size, in one pass over the entries: origin, log signature, and root against the matching prefix of the entries. It also checks every entry's published document as in 7.1. If anything fails, the whole log is refused. For each sidecar it then reports the entry index and the earliest cosignature time, from a witness in its policy, on any checkpoint that includes the entry. That time is an upper bound on when the sidecar existed. With no such cosignature, it reports the sidecar as logged but not yet witnessed.
 
-A verifier with `log-fresh N max-age` also counts the witnesses in its policy whose cosignature on the **latest** checkpoint is no older than max-age, and no more than 5 minutes in the future (a witness clock further ahead proves nothing). Fewer than N, and it refuses the log as a stale copy. Without this, anyone who kept a copy of the log from before a withdrawal, or a log operator showing one verifier an old or forked view, could hide the withdrawal. The verifier also prints the latest checkpoint's size and its newest trusted cosignature, with or without `log-fresh`.
+Time bounds come only from `checkpoints/`, never from `fresh/`. A verifier reads `fresh/<size>` for the latest checkpoint only, and refuses the log if that file exists but is not a note whose text is exactly the latest checkpoint's text. A witness's freshness time is the newer of its cosignature on the latest checkpoint and its cosignature in `fresh/<size>`. Older `fresh/` files are ignored.
+
+A verifier with `log-fresh N max-age` also counts the witnesses in its policy whose freshness time on the **latest** checkpoint is no older than max-age, and no more than 5 minutes in the future (a witness clock further ahead proves nothing). Fewer than N, and it refuses the log as a stale copy. Without this, anyone who kept a copy of the log from before a withdrawal, or a log operator showing one verifier an old or forked view, could hide the withdrawal. The verifier also prints the latest checkpoint's size and its newest trusted cosignature, with or without `log-fresh`.
 
 ### 7.4 Finding sidecars
 

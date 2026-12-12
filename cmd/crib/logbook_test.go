@@ -290,7 +290,8 @@ func TestStaleLogRefused(t *testing.T) {
 		}
 		return refreshed
 	}
-	if cosign(time.Now().Add(-2 * time.Hour)) {
+	first := time.Now().Add(-2 * time.Hour)
+	if cosign(first) {
 		t.Fatal("first cosignature reported as a refresh")
 	}
 	dir := t.TempDir()
@@ -310,12 +311,17 @@ func TestStaleLogRefused(t *testing.T) {
 	if !cosign(time.Now()) {
 		t.Fatal("second cosignature on the same checkpoint was not a refresh")
 	}
-	if code, out := verify(); code != 0 || !strings.Contains(out, "newest cosignature from your witnesses: wit") {
+	code, out := verify()
+	if code != 0 || !strings.Contains(out, "newest cosignature from your witnesses: wit") {
 		t.Fatalf("refreshed log refused: exit %d\n%s", code, out)
 	}
+	// The refresh proves the copy is current, but the time bound stays the first cosignature.
+	if bound := "existed no later than " + first.UTC().Format(time.RFC3339); !strings.Contains(out, bound) {
+		t.Fatalf("time bound moved with the refresh; want %q in\n%s", bound, out)
+	}
 	// Without --log the policy cannot be checked at all.
-	var out, errOut strings.Builder
-	if code := run([]string{"verify", "--policy", pol, "--dir", w.art, sidecar}, &out, &errOut); code != 2 {
+	var noLogOut, noLogErr strings.Builder
+	if code := run([]string{"verify", "--policy", pol, "--dir", w.art, sidecar}, &noLogOut, &noLogErr); code != 2 {
 		t.Fatalf("log-fresh policy verified without --log: exit %d", code)
 	}
 }
