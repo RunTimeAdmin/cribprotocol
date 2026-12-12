@@ -55,6 +55,7 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 	}
 	v := &View{Origin: origin, index: make(map[Hash]int, len(entries))}
 	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
+	var latestText string
 	for _, size := range sizes {
 		n, cp, err := ReadCheckpoint(dir, size)
 		if err != nil {
@@ -90,10 +91,27 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 			}
 		}
 		v.cps = append(v.cps, wc)
-		v.Size = size
+		v.Size, latestText = size, n.Text
 	}
 	if v.Size != uint64(len(entries)) {
 		return nil, errors.New("entries.txt has entries no checkpoint covers")
+	}
+	// Refresh cosignatures on the latest checkpoint count toward freshness only. The time
+	// bound in Lookup comes from first cosignatures, in checkpoints/, which never move.
+	fresh, err := ReadFresh(dir, v.Size, latestText)
+	if err != nil {
+		return nil, err
+	}
+	if fresh != nil {
+		for _, w := range witnesses {
+			t, ok := fresh.CosignedBy(w.Name, w.Key)
+			if !ok {
+				continue
+			}
+			if at := time.Unix(int64(t), 0).UTC(); at.After(v.Latest[w.Name]) {
+				v.Latest[w.Name] = at
+			}
+		}
 	}
 	v.Entries = entries
 	for i, e := range entries {
