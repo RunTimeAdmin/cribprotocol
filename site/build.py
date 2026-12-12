@@ -72,7 +72,7 @@ def main():
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
-    for name in ("style.css", "favicon.svg"):
+    for name in ("style.css", "favicon.svg", ".htaccess"):
         shutil.copyfile(os.path.join(SITE, name), os.path.join(DIST, name))
 
     data = vectors_zip()
