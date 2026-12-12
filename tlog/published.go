@@ -23,7 +23,17 @@ type Kind string
 const (
 	KindSidecar    Kind = "sidecars"
 	KindWithdrawal Kind = "withdrawals"
-	maxDocBytes         = 16 << 20
+)
+
+// Limits on what a log may hold, so a log cannot make its readers do unbounded work. Every
+// reader reads every published document on every run, and the log is append-only, so anything
+// past these would be a permanent cost. A log that reaches one is full: its operator starts a
+// new log under a new origin.
+const (
+	// MaxDocBytes caps one published document: about 20,000 files' worth of subjects.
+	MaxDocBytes = 4 << 20
+	// MaxPublishedBytes caps all of a log's published documents together.
+	MaxPublishedBytes = 256 << 20
 )
 
 func publishedPath(dir string, kind Kind, h Hash) string {
@@ -36,6 +46,9 @@ func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
 	if kind != KindSidecar && kind != KindWithdrawal {
 		return fmt.Errorf("unknown document kind %q", kind)
 	}
+	if len(data) > MaxDocBytes {
+		return fmt.Errorf("document is larger than the %d MiB a log accepts", MaxDocBytes>>20)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, string(kind)), 0o755); err != nil {
 		return err
 	}
@@ -45,7 +58,7 @@ func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
 	path := publishedPath(dir, kind, h)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
-		old, rerr := readLimited(path, maxDocBytes)
+		old, rerr := readLimited(path, MaxDocBytes)
 		if rerr == nil && bytes.Equal(old, data) {
 			return nil
 		}
@@ -85,6 +98,33 @@ func ReadPublished(dir string, h Hash) (Kind, []byte, error) {
 	case 2:
 		return "", nil, fmt.Errorf("entry %x is published as both a sidecar and a withdrawal", h)
 	}
-	data, err := readLimited(publishedPath(dir, found[0], h), maxDocBytes)
+	data, err := readLimited(publishedPath(dir, found[0], h), MaxDocBytes)
 	return found[0], data, err
+}
+
+// PublishedBytes totals the sizes of the documents published for entries, without reading them.
+// A writer uses it to keep the log within MaxPublishedBytes.
+func PublishedBytes(dir string, entries []Hash) (int64, error) {
+	var total int64
+	for _, h := range entries {
+		var size int64 = -1
+		for _, kind := range []Kind{KindSidecar, KindWithdrawal} {
+			fi, err := os.Lstat(publishedPath(dir, kind, h))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return 0, err
+			}
+			if !fi.Mode().IsRegular() {
+				return 0, fmt.Errorf("%s/%x.crib.json is not a regular file", kind, h)
+			}
+			size = fi.Size()
+		}
+		if size < 0 {
+			return 0, fmt.Errorf("entry %x has no published sidecar or withdrawal", h)
+		}
+		total += size
+	}
+	return total, nil
 }

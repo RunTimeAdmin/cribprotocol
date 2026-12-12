@@ -147,6 +147,17 @@ The log proves that a sidecar existed no later than a time someone other than th
 
 - Every entry's document is published in the log: `sidecars/<entry hex>.crib.json` or `withdrawals/<entry hex>.crib.json`, exactly one of the two. Its payload SHA-256 MUST equal the entry, and it MUST be a valid sidecar or withdrawal. So the log is where verifiers find sidecars, and an operator or attester cannot log a hash and keep the sidecar back.
 
+**Limits.** Every reader reads every checkpoint and every published document on every run, and the log is append-only, so a log is capped:
+
+- at most 65,536 entries;
+- each published document at most 4 MiB (about 20,000 files' worth of subjects);
+- all published documents together at most 256 MiB;
+- all checkpoints together at most 128 MiB.
+
+An operator MUST NOT append an entry that would take its log past a limit, and readers and witnesses MUST refuse a log that is past one. A log that reaches a limit is full: its operator starts a new log under a new origin, and the full log stays readable for the sidecars and withdrawals already in it.
+
+v0.1 has no public submission: the operator decides what to append. An operator that accepts documents from others should limit how much each submitter may add, since everything appended is a permanent cost to every reader.
+
 The prototype stores a log as a folder: `entries.txt` (one lowercase hex entry per line), `checkpoints/<size>` (one note per size), `fresh/<size>` (refresh cosignatures, see 7.2), `sidecars/` and `withdrawals/`. Readers MUST refuse a log whose `entries.txt`, `checkpoints`, `fresh` or `fresh/<size>` is a symbolic link, since a pulled repo could point them anywhere.
 
 ### 7.2 Witness rules
@@ -215,10 +226,12 @@ A withdrawal takes effect when it is in the log the verifier reads, and only for
 - **Freshness has a window.** With `log-fresh N max-age`, a copy taken before a withdrawal still passes until its newest cosignature is older than max-age, so a withdrawal reaches every verifier within max-age of its witnesses next running, not at once. A shorter max-age needs witnesses that run more often. N witnesses that all sign a stale or forked view together defeat it, as does a verifier whose own clock is wrong. Without `log-fresh`, there is no bound at all.
 - **Witness first use.** A witness with no state file cosigns whatever log it is first shown. Its protection starts from that first cosignature.
 - **Manifest digest not recomputed.** See section 4.
+- **One log per policy.** A policy names one log, so when a log is full (7.1) and its operator starts a new one, verifiers have to change their policy, and `require-log` then counts only sidecars in the new log.
 
 ## 11. Not in v0.1
 
 - Finding sidecars without a manifest, or on attesters' own sites (`/.well-known/crib/`), planned as a second source after the log.
 - Logs larger than a git repo: C2SP `tlog-tiles` and consistency proofs in place of re-reading every entry.
+- Public submission to a log, with per-submitter limits.
 - Requiring witnessed sidecars in the policy.
 - Key rotation, and keys other than Ed25519.

@@ -56,10 +56,14 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 	v := &View{Origin: origin, index: make(map[Hash]int, len(entries))}
 	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
 	var latestText string
+	var cpBytes int
 	for _, size := range sizes {
 		n, cp, err := ReadCheckpoint(dir, size)
 		if err != nil {
 			return nil, err
+		}
+		if cpBytes += len(n.Bytes()); cpBytes > maxCheckpointBytes {
+			return nil, fmt.Errorf("checkpoints total more than %d MiB", maxCheckpointBytes>>20)
 		}
 		if cp.Origin != origin {
 			return nil, fmt.Errorf("checkpoint %d has origin %q, your policy names %q", size, cp.Origin, origin)
@@ -140,6 +144,11 @@ func (v *View) Lookup(entry Hash) Inclusion {
 // maxClockSkew is how far in the future a witness's cosignature time may be and still count
 // as recent. Further than that, the witness's clock is wrong and the time proves nothing.
 const maxClockSkew = 5 * time.Minute
+
+// maxCheckpointBytes caps all checkpoints together. One per append, up to maxEntries of them, at
+// a few hundred bytes plus a line per witness: an honest log stays far below it.
+// A variable so tests can lower it.
+var maxCheckpointBytes = 128 << 20
 
 // FreshWitnesses counts the trusted witnesses whose cosignature on the latest checkpoint is no
 // older than maxAge at now.

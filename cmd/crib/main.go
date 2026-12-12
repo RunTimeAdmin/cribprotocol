@@ -339,33 +339,70 @@ func logCmd(args []string, stdout io.Writer) error {
 	if fs.NArg() == 0 {
 		return errors.New("log add needs at least one sidecar or withdrawal")
 	}
-	var hashes []tlog.Hash
-	for _, p := range fs.Args() {
-		data, err := attest.ReadLimited(p, attest.MaxSidecarBytes)
-		if err != nil {
-			return err
-		}
-		// The log takes any validly signed document; trust is each reader's decision.
-		kind, _, _, err := readDoc(data)
-		if err != nil {
-			return fmt.Errorf("%s: %w", p, err)
-		}
-		h, err := attest.PayloadHash(data)
-		if err != nil {
-			return fmt.Errorf("%s: %w", p, err)
-		}
-		// Published before it is logged, so a logged entry always has its file.
-		if err := tlog.WritePublished(*dir, kind, h, data); err != nil {
-			return fmt.Errorf("%s: %w", p, err)
-		}
-		hashes = append(hashes, h)
-	}
-	added, cp, err := tlog.Add(*dir, key, hashes)
+	added, cp, err := logAdd(*dir, key, fs.Args())
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "added %d new entries; log %s is at size %d\n", added, cp.Origin, cp.Size)
 	return nil
+}
+
+// logAdd publishes each document in paths and appends its entry. It checks every document and
+// the log's limits before writing any, so a refused add leaves nothing behind.
+func logAdd(dir string, key ed25519.PrivateKey, paths []string) (int, tlog.Checkpoint, error) {
+	entries, err := tlog.ReadEntries(dir)
+	if err != nil {
+		return 0, tlog.Checkpoint{}, err
+	}
+	logged := make(map[tlog.Hash]bool, len(entries))
+	for _, e := range entries {
+		logged[e] = true
+	}
+	total, err := tlog.PublishedBytes(dir, entries)
+	if err != nil {
+		return 0, tlog.Checkpoint{}, err
+	}
+	type doc struct {
+		path string
+		kind tlog.Kind
+		hash tlog.Hash
+		data []byte
+	}
+	var docs []doc
+	var hashes []tlog.Hash
+	for _, p := range paths {
+		data, err := attest.ReadLimited(p, attest.MaxSidecarBytes)
+		if err != nil {
+			return 0, tlog.Checkpoint{}, err
+		}
+		if len(data) > tlog.MaxDocBytes {
+			return 0, tlog.Checkpoint{}, fmt.Errorf("%s is larger than the %d MiB a log accepts", p, tlog.MaxDocBytes>>20)
+		}
+		// The log takes any validly signed document; trust is each reader's decision.
+		kind, _, _, err := readDoc(data)
+		if err != nil {
+			return 0, tlog.Checkpoint{}, fmt.Errorf("%s: %w", p, err)
+		}
+		h, err := attest.PayloadHash(data)
+		if err != nil {
+			return 0, tlog.Checkpoint{}, fmt.Errorf("%s: %w", p, err)
+		}
+		if !logged[h] {
+			logged[h] = true
+			if total += int64(len(data)); total > logBudget {
+				return 0, tlog.Checkpoint{}, fmt.Errorf("adding %s would take the log's documents past %d MiB; the log is full, start a new one", p, logBudget>>20)
+			}
+		}
+		docs = append(docs, doc{p, kind, h, data})
+		hashes = append(hashes, h)
+	}
+	for _, d := range docs {
+		// Published before it is logged, so a logged entry always has its file.
+		if err := tlog.WritePublished(dir, d.kind, d.hash, d.data); err != nil {
+			return 0, tlog.Checkpoint{}, fmt.Errorf("%s: %w", d.path, err)
+		}
+	}
+	return tlog.Add(dir, key, hashes)
 }
 
 func witnessCmd(args []string, stdout io.Writer) error {
