@@ -28,12 +28,11 @@ Crib lets anyone who checks an archive sign what they checked, and lets you deci
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[Attester] -- signs --> S["Sidecar<br/>file hashes + checks"]
+flowchart TB
+    A["Attester checks an archive"] -- signs --> S["Sidecar: file hashes + checks"]
     S -- appended to --> L[("Append-only log")]
-    W[Witnesses] -- cosign --> L
-    V["You, with a policy"] -- verify --> S
-    V -- read --> L
+    W["Witnesses"] -- cosign --> L
+    L -- "verified against your policy" --> V["You decide whose word counts"]
 ```
 
 - **Sidecars.** A sidecar is a DSSE envelope (Ed25519) carrying an in-toto Statement: the SHA-256 of every file the attester checked, and the checks they ran, each reported as pass, fail or skipped.
