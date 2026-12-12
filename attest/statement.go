@@ -98,10 +98,11 @@ func (st *Statement) Validate() error {
 			return fmt.Errorf("subject %d: %w", i, err)
 		}
 		// Compared case-folded: Model.bin and model.bin cannot both exist on Windows or macOS.
-		if seen[foldKey(s.Name)] {
+		folded := foldKey(s.Name)
+		if seen[folded] {
 			return fmt.Errorf("subject %d: name %q repeats another subject, ignoring case", i, s.Name)
 		}
-		seen[foldKey(s.Name)] = true
+		seen[folded] = true
 		if len(s.Digest) != 1 || !isLowerHex(s.Digest["sha256"], 64) {
 			return fmt.Errorf("subject %d: digest must be exactly {\"sha256\": <64 lowercase hex>}", i)
 		}

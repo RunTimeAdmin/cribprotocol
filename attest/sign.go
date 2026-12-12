@@ -73,7 +73,9 @@ func BuildStatement(in SignInput) (*Statement, error) {
 			return nil, err
 		}
 		defer f.Close()
-		for _, n := range f.sortedNames() {
+		names := f.sortedNames()
+		f.prehash(names)
+		for _, n := range names {
 			h, err := f.hash(n)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", n, err)

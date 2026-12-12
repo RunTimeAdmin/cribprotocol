@@ -10,17 +10,18 @@ import (
 	"github.com/RunTimeAdmin/cribprotocol/tlog"
 )
 
-// readDoc identifies a sidecar or withdrawal and checks its signature.
-func readDoc(data []byte) (tlog.Kind, *attest.Statement, *attest.Withdrawal, error) {
-	st, serr := attest.ParseSidecar(data)
+// readDoc identifies a sidecar or withdrawal, checks its signature, and returns its payload
+// hash, its entry in a log.
+func readDoc(data []byte) (tlog.Kind, *attest.Statement, *attest.Withdrawal, tlog.Hash, error) {
+	st, h, serr := attest.ParseSidecarHash(data)
 	if serr == nil {
-		return tlog.KindSidecar, st, nil, nil
+		return tlog.KindSidecar, st, nil, h, nil
 	}
-	w, werr := attest.ParseWithdrawal(data)
+	w, h, werr := attest.ParseWithdrawalHash(data)
 	if werr == nil {
-		return tlog.KindWithdrawal, nil, w, nil
+		return tlog.KindWithdrawal, nil, w, h, nil
 	}
-	return "", nil, nil, fmt.Errorf("not a valid sidecar (%v) or withdrawal (%v)", serr, werr)
+	return "", nil, nil, tlog.Hash{}, fmt.Errorf("not a valid sidecar (%v) or withdrawal (%v)", serr, werr)
 }
 
 // publishedSidecar is what discovery needs to choose a sidecar. The bytes are read again only
@@ -56,14 +57,14 @@ func readLogbook(dir string, entries []tlog.Hash) (*logbook, error) {
 		if total += int64(len(data)); total > logBudget {
 			return nil, fmt.Errorf("the log's published documents total more than %d MiB", logBudget>>20)
 		}
-		got, st, w, err := readDoc(data)
+		got, st, w, h, err := readDoc(data)
 		if err != nil {
 			return nil, fmt.Errorf("entry %d: %w", i, err)
 		}
 		if got != kind {
 			return nil, fmt.Errorf("entry %d: published under %s but is a %s", i, kind, got)
 		}
-		if h, err := attest.PayloadHash(data); err != nil || h != e {
+		if h != e {
 			return nil, fmt.Errorf("entry %d: published file's payload hash is not the entry", i)
 		}
 		b.facts.Logged[e] = true

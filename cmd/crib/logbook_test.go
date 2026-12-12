@@ -69,7 +69,7 @@ func (w *world) sign(k ed25519.PrivateKey, note string) []byte {
 func (w *world) publish(docs ...[]byte) {
 	var hashes []tlog.Hash
 	for _, d := range docs {
-		kind, _, _, err := readDoc(d)
+		kind, _, _, _, err := readDoc(d)
 		if err != nil {
 			w.t.Fatal(err)
 		}

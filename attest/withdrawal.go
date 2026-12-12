@@ -2,6 +2,7 @@ package attest
 
 import (
 	"crypto"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,19 +92,26 @@ func SignWithdrawal(w *Withdrawal, signer crypto.Signer) ([]byte, error) {
 
 // ParseWithdrawal reads a withdrawal strictly and checks its signature against the key it names.
 func ParseWithdrawal(data []byte) (*Withdrawal, error) {
+	w, _, err := ParseWithdrawalHash(data)
+	return w, err
+}
+
+// ParseWithdrawalHash is ParseWithdrawal that also returns the withdrawal's payload hash, its
+// entry in a log, from the same parse.
+func ParseWithdrawalHash(data []byte) (*Withdrawal, [32]byte, error) {
 	env, payload, err := openEnvelope(data, WithdrawalPayloadType)
 	if err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
 	var w Withdrawal
 	if err := strictUnmarshal(payload, &w, withdrawalKeys); err != nil {
-		return nil, fmt.Errorf("withdrawal: %w", err)
+		return nil, [32]byte{}, fmt.Errorf("withdrawal: %w", err)
 	}
 	if err := checkSignature(env, payload, w.Key); err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
 	if err := w.Validate(); err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
-	return &w, nil
+	return &w, sha256.Sum256(payload), nil
 }

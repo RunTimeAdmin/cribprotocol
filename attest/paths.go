@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -163,6 +165,53 @@ func (f *folder) hash(name string) (string, error) {
 	if !f.names[name] {
 		return "", errors.New("not in folder")
 	}
+	sum, err := f.hashFile(name)
+	if err != nil {
+		return "", err
+	}
+	f.hashes[name] = sum
+	return sum, nil
+}
+
+// prehash hashes the listed files that are not hashed yet, several at once: SHA-256 runs at a
+// few hundred MB/s a core on CPUs without SHA extensions, slower than a fast disk, so a model
+// in many shards hashes faster in parallel. Failures are left for hash to retry and report.
+func (f *folder) prehash(names []string) {
+	var todo []string
+	for _, n := range names {
+		if _, ok := f.hashes[n]; !ok && f.names[n] {
+			todo = append(todo, n)
+		}
+	}
+	workers := min(runtime.GOMAXPROCS(0), len(todo))
+	if workers < 2 {
+		return
+	}
+	sums := make([]string, len(todo))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for i := range next {
+				sums[i], _ = f.hashFile(todo[i])
+			}
+		})
+	}
+	for i := range todo {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for i, n := range todo {
+		if sums[i] != "" {
+			f.hashes[n] = sums[i]
+		}
+	}
+}
+
+// hashFile reads and hashes one listed file. It only reads the folder, so several can run at
+// once; the caller stores the result.
+func (f *folder) hashFile(name string) (string, error) {
 	fh, err := f.root.Open(name)
 	if err != nil {
 		return "", err
@@ -179,9 +228,7 @@ func (f *folder) hash(name string) (string, error) {
 	if _, err := io.Copy(h, fh); err != nil {
 		return "", err
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
-	f.hashes[name] = sum
-	return sum, nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // checkSubjects compares each subject with the folder and reports files that are missing,
@@ -189,6 +236,11 @@ func (f *folder) hash(name string) (string, error) {
 func (f *folder) checkSubjects(subjects []Subject) []string {
 	var problems []string
 	attested := make(map[string]bool, len(subjects))
+	names := make([]string, len(subjects))
+	for i, s := range subjects {
+		names[i] = s.Name
+	}
+	f.prehash(names)
 	for _, s := range subjects {
 		attested[s.Name] = true
 		got, err := f.hash(s.Name)
