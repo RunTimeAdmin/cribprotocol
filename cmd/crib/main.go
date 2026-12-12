@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"errors"
 	"flag"
@@ -33,7 +34,8 @@ const usage = `crib %s: signed attestations for content-addressed archives
 With --log and no sidecars named, verify uses the log's sidecars for --manifest's archive.
 verify exits 0 when the policy is met, 1 when it is not, 2 on bad input.
 An encrypted key's passphrase is asked for on the terminal, or read from the file named by
-CRIB_PASSPHRASE_FILE.
+CRIB_PASSPHRASE_FILE. Every --key also takes ssh-agent:ed25519:<hex>, to sign with that
+key in ssh-agent instead of a file.
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -110,7 +112,7 @@ func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
 func sign(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("sign", flag.ContinueOnError)
-	keyPath := fs.String("key", "", "private key file")
+	keyPath := fs.String("key", "", "private key file; or ssh-agent:ed25519:<hex> for a key held in ssh-agent")
 	out := fs.String("out", "", "sidecar to write (refuses to overwrite)")
 	manifestPath := fs.String("manifest", "", "OpenFace manifest (openface.manifest.v1 JSON)")
 	dir := fs.String("dir", "", "folder holding the artifact files")
@@ -125,7 +127,7 @@ func sign(args []string, stdout io.Writer) error {
 	if *keyPath == "" || *out == "" || fs.NArg() != 0 {
 		return errors.New("sign needs --key and --out")
 	}
-	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
+	key, err := loadSigner(*keyPath)
 	if err != nil {
 		return err
 	}
@@ -363,7 +365,7 @@ func logCmd(args []string, stdout io.Writer) error {
 	}
 	fs := flag.NewFlagSet("log "+args[0], flag.ContinueOnError)
 	dir := fs.String("dir", "", "log folder")
-	keyPath := fs.String("key", "", "log operator's private key file")
+	keyPath := fs.String("key", "", "log operator's private key file; or ssh-agent:ed25519:<hex> for a key held in ssh-agent")
 	origin := fs.String("origin", "", "log name, e.g. cribprotocol.com/log/test (init only)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -371,7 +373,7 @@ func logCmd(args []string, stdout io.Writer) error {
 	if *dir == "" || *keyPath == "" {
 		return errors.New("log needs --dir and --key")
 	}
-	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
+	key, err := loadSigner(*keyPath)
 	if err != nil {
 		return err
 	}
@@ -399,7 +401,7 @@ func logCmd(args []string, stdout io.Writer) error {
 
 // logAdd publishes each document in paths and appends its entry. It checks every document and
 // the log's limits before writing any, so a refused add leaves nothing behind.
-func logAdd(dir string, key ed25519.PrivateKey, paths []string) (int, tlog.Checkpoint, error) {
+func logAdd(dir string, key crypto.Signer, paths []string) (int, tlog.Checkpoint, error) {
 	entries, err := tlog.ReadEntries(dir)
 	if err != nil {
 		return 0, tlog.Checkpoint{}, err
@@ -464,7 +466,7 @@ func witnessCmd(args []string, stdout io.Writer) error {
 	origin := fs.String("origin", "", "the log this witness watches")
 	logKeyStr := fs.String("log-key", "", "the log operator's public key, ed25519:<hex>")
 	name := fs.String("name", "", "this witness's name")
-	keyPath := fs.String("key", "", "this witness's private key file")
+	keyPath := fs.String("key", "", "this witness's private key file; or ssh-agent:ed25519:<hex> for a key held in ssh-agent")
 	statePath := fs.String("state", "", "this witness's state file (kept outside the log)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -476,7 +478,7 @@ func witnessCmd(args []string, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("--log-key %w", err)
 	}
-	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
+	key, err := loadSigner(*keyPath)
 	if err != nil {
 		return err
 	}
@@ -585,7 +587,7 @@ func printReport(w io.Writer, rep *attest.Report, logLine func(attest.SidecarRep
 
 func withdrawCmd(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("withdraw", flag.ContinueOnError)
-	keyPath := fs.String("key", "", "the private key that signed the sidecars")
+	keyPath := fs.String("key", "", "the private key that signed the sidecars; or ssh-agent:ed25519:<hex> for a key held in ssh-agent")
 	out := fs.String("out", "", "where to write the withdrawal")
 	reason := fs.String("reason", "", "why, shown to verifiers")
 	all := fs.Bool("all", false, "withdraw every sidecar this key ever signed (for a lost or retired key)")
@@ -595,7 +597,7 @@ func withdrawCmd(args []string, stdout io.Writer) error {
 	if *keyPath == "" || *out == "" || (*all == (fs.NArg() > 0)) {
 		return errors.New("withdraw needs --key, --out, and either --all or the sidecars to withdraw")
 	}
-	key, err := attest.ReadKeyFile(*keyPath, passphraseFor(*keyPath))
+	key, err := loadSigner(*keyPath)
 	if err != nil {
 		return err
 	}

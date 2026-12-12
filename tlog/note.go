@@ -2,6 +2,7 @@ package tlog
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 )
 
 // sigPrefix starts every signature line of a C2SP signed note. The spec fixes it as an em
@@ -161,9 +164,16 @@ func keyHash(name string, alg byte, pub ed25519.PublicKey) [4]byte {
 }
 
 // SignNote returns the log's signature line over text.
-func SignNote(name string, priv ed25519.PrivateKey, text string) SigLine {
-	pub := priv.Public().(ed25519.PublicKey)
-	return SigLine{Name: name, KeyHash: keyHash(name, algEd25519, pub), Blob: ed25519.Sign(priv, []byte(text))}
+func SignNote(name string, signer crypto.Signer, text string) (SigLine, error) {
+	pub, err := edsign.Public(signer)
+	if err != nil {
+		return SigLine{}, err
+	}
+	sig, err := edsign.Sign(signer, []byte(text))
+	if err != nil {
+		return SigLine{}, err
+	}
+	return SigLine{Name: name, KeyHash: keyHash(name, algEd25519, pub), Blob: sig}, nil
 }
 
 // SignedBy reports whether the note carries a valid signed-note Ed25519 signature by pub under name.
@@ -185,11 +195,17 @@ func cosignMessage(t uint64, text string) []byte {
 
 // Cosign returns a witness's tlog-cosignature v1 line over the checkpoint text at time t
 // (Unix seconds).
-func Cosign(name string, priv ed25519.PrivateKey, text string, t uint64) SigLine {
-	pub := priv.Public().(ed25519.PublicKey)
+func Cosign(name string, signer crypto.Signer, text string, t uint64) (SigLine, error) {
+	pub, err := edsign.Public(signer)
+	if err != nil {
+		return SigLine{}, err
+	}
+	sig, err := edsign.Sign(signer, cosignMessage(t, text))
+	if err != nil {
+		return SigLine{}, err
+	}
 	blob := binary.BigEndian.AppendUint64(nil, t)
-	blob = append(blob, ed25519.Sign(priv, cosignMessage(t, text))...)
-	return SigLine{Name: name, KeyHash: keyHash(name, algCosignV1, pub), Blob: blob}
+	return SigLine{Name: name, KeyHash: keyHash(name, algCosignV1, pub), Blob: append(blob, sig...)}, nil
 }
 
 // CosignedBy returns the time of a valid cosignature by pub under name, if there is one.

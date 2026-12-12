@@ -1,7 +1,7 @@
 package tlog
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 )
 
 // A log is a plain folder, meant to be a git repo that peers mirror:
@@ -30,9 +32,15 @@ const (
 
 // Init creates an empty log in dir with a signed size-0 checkpoint. It refuses to touch a
 // folder that already holds a log.
-func Init(dir, origin string, priv ed25519.PrivateKey) (Checkpoint, error) {
+func Init(dir, origin string, signer crypto.Signer) (Checkpoint, error) {
 	if !ValidName(origin) {
 		return Checkpoint{}, errors.New("origin must be non-empty with no spaces, '+' or control characters")
+	}
+	// Signed before anything is written, so a signer that fails leaves no half-made log.
+	cp := Checkpoint{Origin: origin, Size: 0, Root: TreeHash(nil)}
+	n, err := signCheckpoint(cp, signer)
+	if err != nil {
+		return Checkpoint{}, err
 	}
 	if err := os.MkdirAll(filepath.Join(dir, checkpointsDir), 0o755); err != nil {
 		return Checkpoint{}, err
@@ -44,13 +52,16 @@ func Init(dir, origin string, priv ed25519.PrivateKey) (Checkpoint, error) {
 	if err := f.Close(); err != nil {
 		return Checkpoint{}, err
 	}
-	cp := Checkpoint{Origin: origin, Size: 0, Root: TreeHash(nil)}
-	return cp, writeNewCheckpoint(dir, cp, priv)
+	return cp, writeNewCheckpoint(dir, cp.Size, n)
 }
 
 // Add appends entries not already in the log and signs a checkpoint for the new size.
 // Before appending it checks that the latest checkpoint is this key's and matches the entries.
-func Add(dir string, priv ed25519.PrivateKey, add []Hash) (added int, cp Checkpoint, err error) {
+func Add(dir string, signer crypto.Signer, add []Hash) (added int, cp Checkpoint, err error) {
+	pub, err := edsign.Public(signer)
+	if err != nil {
+		return 0, cp, err
+	}
 	entries, err := ReadEntries(dir)
 	if err != nil {
 		return 0, cp, err
@@ -59,7 +70,7 @@ func Add(dir string, priv ed25519.PrivateKey, add []Hash) (added int, cp Checkpo
 	if err != nil {
 		return 0, cp, err
 	}
-	if !n.SignedBy(cp.Origin, priv.Public().(ed25519.PublicKey)) {
+	if !n.SignedBy(cp.Origin, pub) {
 		return 0, cp, errors.New("the latest checkpoint is not signed by this key")
 	}
 	if cp.Size != uint64(len(entries)) || TreeHash(entries) != cp.Root {
@@ -93,19 +104,33 @@ func Add(dir string, priv ed25519.PrivateKey, add []Hash) (added int, cp Checkpo
 	if _, err := os.Lstat(checkpointPath(dir, cp.Size)); !errors.Is(err, fs.ErrNotExist) {
 		return 0, cp, fmt.Errorf("checkpoints/%d already exists; refusing to append", cp.Size)
 	}
+	// Signed before entries.txt changes: a signer that fails here leaves the log as it was.
+	signed, err := signCheckpoint(cp, signer)
+	if err != nil {
+		return 0, cp, err
+	}
 	if err := writeAtomic(filepath.Join(dir, entriesFile), []byte(b.String())); err != nil {
 		return 0, cp, err
 	}
-	return added, cp, writeNewCheckpoint(dir, cp, priv)
+	return added, cp, writeNewCheckpoint(dir, cp.Size, signed)
 }
 
-func writeNewCheckpoint(dir string, cp Checkpoint, priv ed25519.PrivateKey) error {
+// signCheckpoint returns cp as a note signed by the log key.
+func signCheckpoint(cp Checkpoint, signer crypto.Signer) (*Note, error) {
 	n := &Note{Text: cp.Body()}
-	n.Sigs = append(n.Sigs, SignNote(cp.Origin, priv, n.Text))
-	path := checkpointPath(dir, cp.Size)
+	sig, err := SignNote(cp.Origin, signer, n.Text)
+	if err != nil {
+		return nil, err
+	}
+	n.Sigs = append(n.Sigs, sig)
+	return n, nil
+}
+
+func writeNewCheckpoint(dir string, size uint64, n *Note) error {
+	path := checkpointPath(dir, size)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		return fmt.Errorf("checkpoint for size %d: %w", cp.Size, err)
+		return fmt.Errorf("checkpoint for size %d: %w", size, err)
 	}
 	if _, err := f.Write(n.Bytes()); err != nil {
 		f.Close()

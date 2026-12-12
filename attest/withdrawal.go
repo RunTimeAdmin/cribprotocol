@@ -1,7 +1,7 @@
 package attest
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/RunTimeAdmin/cribprotocol/dsse"
+	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 )
 
 // A withdrawal is an attester taking back sidecars it signed: some named ones, or every
@@ -61,8 +62,12 @@ func (w *Withdrawal) Validate() error {
 }
 
 // SignWithdrawal seals w with priv, which must be w's key.
-func SignWithdrawal(w *Withdrawal, priv ed25519.PrivateKey) ([]byte, error) {
-	if FormatPublicKey(priv.Public().(ed25519.PublicKey)) != w.Key {
+func SignWithdrawal(w *Withdrawal, signer crypto.Signer) ([]byte, error) {
+	pub, err := edsign.Public(signer)
+	if err != nil {
+		return nil, err
+	}
+	if FormatPublicKey(pub) != w.Key {
 		return nil, errors.New("signing key is not the withdrawal's key")
 	}
 	w.Type = WithdrawalType
@@ -73,7 +78,11 @@ func SignWithdrawal(w *Withdrawal, priv ed25519.PrivateKey) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := json.MarshalIndent(dsse.Sign(priv, w.Key, WithdrawalPayloadType, payload), "", "  ")
+	env, err := dsse.Sign(signer, w.Key, WithdrawalPayloadType, payload)
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.MarshalIndent(env, "", "  ")
 	if err != nil {
 		return nil, err
 	}

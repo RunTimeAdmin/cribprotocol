@@ -1,6 +1,7 @@
 package tlog
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 )
 
 // freshDir holds witnesses' refresh cosignatures, apart from the checkpoints, so a refresh
@@ -15,11 +18,11 @@ import (
 const freshDir = "fresh"
 
 type CosignInput struct {
-	Dir       string             // the log folder (a fresh pull of the log's git repo)
-	Origin    string             // the log this witness has agreed to watch
-	LogKey    ed25519.PublicKey  // the log operator's key, pinned by the witness
-	Name      string             // the witness's own key name
-	Key       ed25519.PrivateKey // the witness's key
+	Dir       string            // the log folder (a fresh pull of the log's git repo)
+	Origin    string            // the log this witness has agreed to watch
+	LogKey    ed25519.PublicKey // the log operator's key, pinned by the witness
+	Name      string            // the witness's own key name
+	Key       crypto.Signer     // the witness's key, in memory or held elsewhere such as in ssh-agent
 	StatePath string
 	Now       time.Time
 	// CheckEntries, if set, must accept every entry before the witness cosigns. crib sets it to
@@ -75,9 +78,15 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 		}
 	}
 
-	pub := in.Key.Public().(ed25519.PublicKey)
+	pub, err := edsign.Public(in.Key)
+	if err != nil {
+		return cp, false, err
+	}
 	now := uint64(in.Now.Unix())
-	sig := Cosign(in.Name, in.Key, n.Text, now)
+	sig, err := Cosign(in.Name, in.Key, n.Text, now)
+	if err != nil {
+		return cp, false, err
+	}
 	if first, ok := n.CosignedBy(in.Name, pub); ok {
 		// Already cosigned: keep that first cosignature, and refresh in fresh/<size>.
 		refreshed = true

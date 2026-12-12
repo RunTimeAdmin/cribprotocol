@@ -90,7 +90,7 @@ func policyFor(t *testing.T, threshold int, keys ...ed25519.PrivateKey) *Policy 
 // can check that the verifier refuses malformed content even when the signature is good.
 func resign(t *testing.T, priv ed25519.PrivateKey, payload []byte) []byte {
 	t.Helper()
-	env := dsse.Sign(priv, keyOf(priv), dsse.InTotoPayloadType, payload)
+	env := mustDSSE(priv, keyOf(priv), dsse.InTotoPayloadType, payload)
 	out, _ := json.Marshal(env)
 	return out
 }
@@ -184,7 +184,7 @@ func TestWrongKeyFails(t *testing.T) {
 	// Mallory signs a statement that claims to be Alice's.
 	st, _ := BuildStatement(SignInput{Key: alice, Manifest: fx.manifest, Now: testNow})
 	payload, _ := json.Marshal(st)
-	env := dsse.Sign(mallory, keyOf(alice), dsse.InTotoPayloadType, payload)
+	env := mustDSSE(mallory, keyOf(alice), dsse.InTotoPayloadType, payload)
 	data, _ := json.Marshal(env)
 	if _, err := ParseSidecar(data); err == nil {
 		t.Fatal("statement claiming Alice's key verified under Mallory's signature")
@@ -199,7 +199,7 @@ func TestMismatchedKeyIDFails(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	st, _ := BuildStatement(SignInput{Key: alice, Manifest: fx.manifest, Now: testNow})
 	payload, _ := json.Marshal(st)
-	env := dsse.Sign(alice, keyOf(bob), dsse.InTotoPayloadType, payload)
+	env := mustDSSE(alice, keyOf(bob), dsse.InTotoPayloadType, payload)
 	data, _ := json.Marshal(env)
 	if _, err := ParseSidecar(data); err == nil {
 		t.Fatal("keyid naming a different key was accepted")
@@ -479,4 +479,13 @@ func TestStatementShape(t *testing.T) {
 			t.Errorf("payload lacks %s", want)
 		}
 	}
+}
+
+// mustDSSE signs with an in-memory key, which cannot fail.
+func mustDSSE(priv ed25519.PrivateKey, keyID, payloadType string, payload []byte) dsse.Envelope {
+	env, err := dsse.Sign(priv, keyID, payloadType, payload)
+	if err != nil {
+		panic(err)
+	}
+	return env
 }
