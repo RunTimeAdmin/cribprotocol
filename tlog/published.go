@@ -60,7 +60,7 @@ func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
 	path := publishedPath(dir, kind, h)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
-		old, rerr := readLimited(path, MaxDocBytes)
+		old, rerr := readLogFile(dir, filepath.Join(string(kind), filepath.Base(path)), MaxDocBytes)
 		if rerr == nil && bytes.Equal(old, data) {
 			return nil
 		}
@@ -129,7 +129,7 @@ func ReadPublished(dir string, h Hash) (Kind, []byte, error) {
 	case 2:
 		return "", nil, fmt.Errorf("entry %x is published as both a sidecar and a withdrawal", h)
 	}
-	data, err := readLimited(publishedPath(dir, found[0], h), MaxDocBytes)
+	data, err := readLogFile(dir, filepath.Join(string(found[0]), filepath.Base(publishedPath(dir, found[0], h))), MaxDocBytes)
 	return found[0], data, err
 }
 

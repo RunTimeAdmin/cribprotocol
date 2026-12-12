@@ -160,10 +160,7 @@ func checkpointPath(dir string, size uint64) string {
 
 // ReadEntries reads entries.txt strictly: every line 64 lowercase hex, newline-terminated.
 func ReadEntries(dir string) ([]Hash, error) {
-	if err := refuseSymlink(filepath.Join(dir, entriesFile)); err != nil {
-		return nil, err
-	}
-	data, err := readLimited(filepath.Join(dir, entriesFile), maxEntries*65)
+	data, err := readLogFile(dir, entriesFile, maxEntries*65)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +219,7 @@ func Sizes(dir string) ([]uint64, error) {
 
 // ReadCheckpoint parses checkpoints/<size> and checks its body names that size.
 func ReadCheckpoint(dir string, size uint64) (*Note, Checkpoint, error) {
-	data, err := readLimited(checkpointPath(dir, size), maxNoteBytes)
+	data, err := readLogFile(dir, filepath.Join(checkpointsDir, strconv.FormatUint(size, 10)), maxNoteBytes)
 	if err != nil {
 		return nil, Checkpoint{}, err
 	}
@@ -261,6 +258,44 @@ func readLimited(path string, max int64) ([]byte, error) {
 	}
 	if int64(len(data)) > max {
 		return nil, fmt.Errorf("%s is larger than %d bytes", path, max)
+	}
+	return data, nil
+}
+
+// readLogFile reads rel, a path inside the log folder dir, through an os.Root: no link, and no
+// swap between the check and the open, can lead the read outside the folder. The file itself
+// must not be a link, and the file opened must be the one checked.
+func readLogFile(dir, rel string, max int64) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	checked, err := root.Lstat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if checked.Mode()&fs.ModeSymlink != 0 || checked.Mode()&fs.ModeIrregular != 0 {
+		return nil, fmt.Errorf("%s is a link; refusing it", filepath.Base(rel))
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(checked, opened) {
+		return nil, fmt.Errorf("%s changed while it was being read", filepath.ToSlash(rel))
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, fmt.Errorf("%s is larger than %d bytes", filepath.ToSlash(rel), max)
 	}
 	return data, nil
 }

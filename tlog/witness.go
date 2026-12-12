@@ -45,6 +45,11 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 	if !ValidName(in.Name) {
 		return cp, false, errors.New("witness name must be non-empty with no spaces, '+' or control characters")
 	}
+	release, err := lockWitness(in.StatePath)
+	if err != nil {
+		return cp, false, err
+	}
+	defer release()
 	n, cp, err := Latest(in.Dir)
 	if err != nil {
 		return cp, false, err
@@ -141,6 +146,26 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 		Root: base64.StdEncoding.EncodeToString(cp.Root[:]), LastCosigned: now})
 }
 
+// lockWitness stops two runs of one witness from cosigning at once. Each reads a checkpoint,
+// adds its line and rewrites the file, so the later write would drop the earlier one's line,
+// and with it the earliest time bound. The lock sits beside the state file, never in the log.
+// Different witnesses each work in their own copy of the log, so they need no shared lock.
+func lockWitness(statePath string) (release func(), err error) {
+	f, err := os.OpenFile(statePath+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := tryLock(f)
+	if err == nil && !ok {
+		err = fmt.Errorf("another run of this witness holds %s.lock; try again when it finishes", statePath)
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
 // lastCosigned is the newest time among name's cosignatures in the log: on every checkpoint,
 // and in fresh/ for the latest one.
 func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latestText string) (uint64, error) {
@@ -230,7 +255,7 @@ func ReadFresh(dir string, size uint64, text string) (*Note, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	data, err := readLimited(p, maxNoteBytes)
+	data, err := readLogFile(dir, filepath.Join(freshDir, filepath.Base(p)), maxNoteBytes)
 	if err != nil {
 		return nil, err
 	}

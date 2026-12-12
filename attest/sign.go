@@ -58,6 +58,7 @@ func BuildStatement(in SignInput) (*Statement, error) {
 			if err != nil {
 				return nil, err
 			}
+			defer f.Close()
 			if problems := f.checkSubjects(st.Subject); len(problems) > 0 {
 				return nil, fmt.Errorf("files in %s do not match the manifest:\n  %s", in.Dir, strings.Join(problems, "\n  "))
 			}
@@ -71,6 +72,7 @@ func BuildStatement(in SignInput) (*Statement, error) {
 		if err != nil {
 			return nil, err
 		}
+		defer f.Close()
 		for _, n := range f.sortedNames() {
 			h, err := f.hash(n)
 			if err != nil {
