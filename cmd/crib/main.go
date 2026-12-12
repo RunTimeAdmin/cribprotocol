@@ -167,6 +167,7 @@ func verify(args []string, stdout io.Writer) (int, error) {
 	dir := fs.String("dir", "", "folder holding the artifact files")
 	logDir := fs.String("log", "", "witness log folder; needs a log line in the policy")
 	manifestOnly := fs.Bool("manifest-only", false, "check sidecars against --manifest without reading any files")
+	statePath := fs.String("state", "", "file recording the last log checkpoint this verifier accepted; refuses a log that does not extend it")
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -180,6 +181,9 @@ func verify(args []string, stdout io.Writer) (int, error) {
 	}
 	if *dir != "" && *manifestOnly {
 		return 2, errors.New("--manifest-only and --dir contradict each other")
+	}
+	if *statePath != "" && *logDir == "" {
+		return 2, errors.New("--state needs --log")
 	}
 	pdata, err := attest.ReadLimited(*policyPath, 1<<20)
 	if err != nil {
@@ -231,6 +235,13 @@ func verify(args []string, stdout io.Writer) (int, error) {
 		if err != nil {
 			return 2, fmt.Errorf("log: %w", err)
 		}
+		if *statePath != "" {
+			msg, err := checkLogState(*statePath, pol, view)
+			if err != nil {
+				return 2, fmt.Errorf("log: %w", err)
+			}
+			fmt.Fprintf(stdout, "%s\n\n", msg)
+		}
 		facts = book.facts
 		logLine = func(r attest.SidecarReport) string { return describeInclusion(view, view.Lookup(r.PayloadHash)) }
 		if fs.NArg() == 0 {
@@ -277,6 +288,32 @@ func openLogView(dir string, pol *attest.Policy) (*tlog.View, error) {
 		ws = append(ws, tlog.Witness{Name: w.Name, Key: k})
 	}
 	return tlog.OpenView(dir, pol.LogOrigin, logKey, ws)
+}
+
+// checkLogState refuses a log that does not extend the checkpoint this verifier accepted last
+// time, then records the latest one. Without it, a log operator could show this verifier a
+// different history on each run, and only witnesses would notice.
+func checkLogState(path string, pol *attest.Policy, v *tlog.View) (string, error) {
+	logKey, err := attest.ParsePublicKey(pol.LogKey)
+	if err != nil {
+		return "", err
+	}
+	st, err := tlog.LoadState(path)
+	if err != nil {
+		return "", err
+	}
+	if st != nil {
+		if err := st.CheckExtends(pol.LogOrigin, logKey, v.Entries); err != nil {
+			return "", fmt.Errorf("%w; this is not the log you saw last time (--state %s)", err, path)
+		}
+	}
+	if err := tlog.SaveState(path, pol.LogOrigin, logKey, v.Size, tlog.TreeHash(v.Entries)); err != nil {
+		return "", fmt.Errorf("--state: %w", err)
+	}
+	if st == nil {
+		return fmt.Sprintf("log state: first run; recorded checkpoint %d", v.Size), nil
+	}
+	return fmt.Sprintf("log state: extends the %d entries you saw last time; recorded checkpoint %d", st.Size, v.Size), nil
 }
 
 // describeFreshness says how current the log copy is, by its newest trusted cosignature.
