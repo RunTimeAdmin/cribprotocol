@@ -47,10 +47,14 @@ func readLogbook(dir string, entries []tlog.Hash) (*logbook, error) {
 		WithdrawnSidecars: map[attest.SignedBy]attest.Withdrawal{},
 		WithdrawnKeys:     map[string]attest.Withdrawal{},
 	}}
+	var total int64
 	for i, e := range entries {
 		kind, data, err := tlog.ReadPublished(dir, e)
 		if err != nil {
 			return nil, err
+		}
+		if total += int64(len(data)); total > logBudget {
+			return nil, fmt.Errorf("the log's published documents total more than %d MiB", logBudget>>20)
 		}
 		got, st, w, err := readDoc(data)
 		if err != nil {
@@ -82,6 +86,9 @@ func readLogbook(dir string, entries []tlog.Hash) (*logbook, error) {
 	}
 	return b, nil
 }
+
+// logBudget is tlog.MaxPublishedBytes, as a variable so tests can lower it.
+var logBudget int64 = tlog.MaxPublishedBytes
 
 func checkPublished(dir string, entries []tlog.Hash) error {
 	_, err := readLogbook(dir, entries)

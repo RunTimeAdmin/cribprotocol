@@ -25,7 +25,7 @@ import (
 const (
 	entriesFile    = "entries.txt"
 	checkpointsDir = "checkpoints"
-	maxEntries     = 1 << 20
+	maxEntries     = 1 << 16 // see MaxPublishedBytes: a log that reaches it is full
 )
 
 // Init creates an empty log in dir with a signed size-0 checkpoint. It refuses to touch a
