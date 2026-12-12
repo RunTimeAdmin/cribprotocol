@@ -1,4 +1,4 @@
-# Keys never enter the repo. shortcut: ignore-based only, add a CI secret scan once others send pull requests.
+# Keys never enter the repo. CI also runs gitleaks over the full history on every pull request.
 *.key
 keys/
 
