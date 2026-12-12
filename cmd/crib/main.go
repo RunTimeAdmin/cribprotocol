@@ -30,6 +30,7 @@ const usage = `crib %s: signed attestations for content-addressed archives
   crib log add    --dir <log folder> --key <file> <sidecar or withdrawal>...
   crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
                       --name <witness name> --key <file> --state <file>
+                      [--clock-checked <time>] [--resubmit]
 
 With --log and no sidecars named, verify uses the log's sidecars for --manifest's archive.
 verify exits 0 when the policy is met, 1 when it is not, 2 on bad input.
@@ -480,11 +481,21 @@ func witnessCmd(args []string, stdout io.Writer) error {
 	name := fs.String("name", "", "this witness's name")
 	keyPath := fs.String("key", "", "this witness's private key file; or ssh-agent:ed25519:<hex> for a key held in ssh-agent")
 	statePath := fs.String("state", "", "this witness's state file (kept outside the log)")
+	clockChecked := fs.String("clock-checked", "", "the time of this witness's last cosignature, from a clock refusal, once you have checked this machine's clock is right")
+	resubmit := fs.Bool("resubmit", false, "put back this witness's last cosignature from the state file if the log does not have it")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
 	if *dir == "" || *origin == "" || *logKeyStr == "" || *name == "" || *keyPath == "" || *statePath == "" || fs.NArg() != 0 {
 		return errors.New("witness cosign needs --dir, --origin, --log-key, --name, --key and --state")
+	}
+	var checked time.Time
+	if *clockChecked != "" {
+		t, err := time.Parse(time.RFC3339, *clockChecked)
+		if err != nil {
+			return fmt.Errorf("--clock-checked needs a time such as 2026-12-12T13:59:03Z: %w", err)
+		}
+		checked = t
 	}
 	logKey, err := attest.ParsePublicKey(*logKeyStr)
 	if err != nil {
@@ -495,17 +506,19 @@ func witnessCmd(args []string, stdout io.Writer) error {
 		return err
 	}
 	defer closeKey(key)
+	now := time.Now()
 	cp, refreshed, err := tlog.CosignLatest(tlog.CosignInput{
-		Dir: *dir, Origin: *origin, LogKey: logKey, Name: *name, Key: key, StatePath: *statePath, Now: time.Now(),
-		CheckEntries: checkPublished,
+		Dir: *dir, Origin: *origin, LogKey: logKey, Name: *name, Key: key, StatePath: *statePath, Now: now,
+		CheckEntries: checkPublished, ClockChecked: checked, Resubmit: *resubmit,
 	})
 	if err != nil {
 		return err
 	}
+	at := now.UTC().Format(time.RFC3339)
 	if refreshed {
-		fmt.Fprintf(stdout, "refreshed %s's cosignature on checkpoint %d of %s (in fresh/; the first one is kept)\n", *name, cp.Size, cp.Origin)
+		fmt.Fprintf(stdout, "refreshed %s's cosignature on checkpoint %d of %s at %s (in fresh/; the first one is kept)\n", *name, cp.Size, cp.Origin, at)
 	} else {
-		fmt.Fprintf(stdout, "cosigned checkpoint %d of %s as %s\n", cp.Size, cp.Origin, *name)
+		fmt.Fprintf(stdout, "cosigned checkpoint %d of %s as %s at %s\n", cp.Size, cp.Origin, *name, at)
 	}
 	fmt.Fprintf(stdout, "witness key: %s\n", attest.FormatPublicKey(key.Public().(ed25519.PublicKey)))
 	return nil

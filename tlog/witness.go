@@ -29,6 +29,31 @@ type CosignInput struct {
 	// CheckEntries, if set, must accept every entry before the witness cosigns. crib sets it to
 	// require each entry's sidecar or withdrawal to be published in the log and valid.
 	CheckEntries func(dir string, entries []Hash) error
+	// ClockChecked is the witness operator's word that the clock is right, given as the time of
+	// the witness's last cosignature that a clock refusal showed them. It lets one run cosign
+	// with a clock before that cosignature (the clock was ahead when it was made) or more than
+	// maxClockJump after it. It must name that time exactly, so a copy left in a script cannot
+	// wave through a later jump.
+	ClockChecked time.Time
+	// Resubmit puts back this witness's cosignature on the checkpoint it cosigned last time,
+	// kept in the state file, when the log does not have it: for example when the pull request
+	// that carried it was closed unmerged. It never replaces a cosignature that verifies.
+	Resubmit bool
+}
+
+// maxClockJump is how far past its last cosignature a witness's clock may move before the
+// witness stops to ask. Witnesses run daily, so two missed runs fit. A clock far ahead would
+// otherwise sign a time that, once it arrives, makes an old copy of the log look fresh.
+const maxClockJump = 48 * time.Hour
+
+// ClockReset records an operator's word that this witness's own cosignatures timed after
+// From and no later than To were made while its clock was ahead. The witness leaves them out
+// when it works out its last cosignature time. Verifiers need nothing: they skip a cosignature
+// more than 5 minutes ahead, and one earlier than the same witness's on a smaller checkpoint,
+// so cosigning again with the right clock can only make a bound later, never earlier.
+type ClockReset struct {
+	From uint64 `json:"from"`
+	To   uint64 `json:"to"`
 }
 
 // CosignLatest checks the log's latest checkpoint and cosigns it. It refuses when the
@@ -97,53 +122,115 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 			return cp, false, fmt.Errorf("the checkpoint this witness cosigned last time (size %d) is gone: %w; refusing to cosign", st.Size, err)
 		}
 		if _, ok := old.CosignedBy(in.Name, pub); !ok {
-			return cp, false, fmt.Errorf("this witness's cosignature on checkpoint %d has been removed; refusing to cosign", st.Size)
+			if err := resubmit(in, st, old, pub); err != nil {
+				return cp, false, err
+			}
+			if st.Size == cp.Size {
+				n = old
+			}
 		}
 	}
 	now := uint64(in.Now.Unix())
 	// A cosignature earlier than one this witness already made would give entries a bound
 	// earlier than the truth, so a clock that went backwards stops the witness. The log holds
 	// its earlier cosignatures; the state file covers ones an operator has since removed.
-	last, err := lastCosigned(in.Dir, in.Name, pub, cp.Size, n.Text)
+	var resets []ClockReset
+	if st != nil {
+		resets = st.ClockResets
+	}
+	last, err := lastCosigned(in.Dir, in.Name, pub, cp.Size, n.Text, resets)
 	if err != nil {
 		return cp, false, err
 	}
 	if st != nil && st.LastCosigned > last {
 		last = st.LastCosigned
 	}
+	lastAt, nowAt := time.Unix(int64(last), 0).UTC(), in.Now.UTC()
+	checked := !in.ClockChecked.IsZero() && in.ClockChecked.Unix() == int64(last)
+	if !in.ClockChecked.IsZero() && !checked && (now < last || (last > 0 && nowAt.Sub(lastAt) > maxClockJump)) {
+		return cp, false, fmt.Errorf("--clock-checked names %s, but this witness's last cosignature is at %s; refusing to cosign",
+			in.ClockChecked.UTC().Format(time.RFC3339), lastAt.Format(time.RFC3339))
+	}
+	if now < last && !checked {
+		return cp, false, fmt.Errorf("the clock reads %s, before this witness's last cosignature at %s; refusing to cosign. "+
+			"If this clock is wrong, fix it. If it is right and that cosignature was made while the clock was ahead, rerun with --clock-checked %s",
+			nowAt.Format(time.RFC3339), lastAt.Format(time.RFC3339), lastAt.Format(time.RFC3339))
+	}
+	if last > 0 && nowAt.Sub(lastAt) > maxClockJump && !checked {
+		return cp, false, fmt.Errorf("the clock reads %s, more than %d hours after this witness's last cosignature at %s; refusing to cosign. "+
+			"If the clock is right (the witness has not run since then), rerun with --clock-checked %s",
+			nowAt.Format(time.RFC3339), int(maxClockJump.Hours()), lastAt.Format(time.RFC3339), lastAt.Format(time.RFC3339))
+	}
 	if now < last {
-		return cp, false, fmt.Errorf("the clock reads %s, before this witness's last cosignature at %s; refusing to cosign until the clock is fixed",
-			in.Now.UTC().Format(time.RFC3339), time.Unix(int64(last), 0).UTC().Format(time.RFC3339))
+		resets = append(resets, ClockReset{From: now, To: last})
 	}
 	sig, err := Cosign(in.Name, in.Key, n.Text, now)
 	if err != nil {
 		return cp, false, err
 	}
-	if first, ok := n.CosignedBy(in.Name, pub); ok {
+	first, ok := n.CosignedBy(in.Name, pub)
+	if ok {
 		// Already cosigned: keep that first cosignature, and refresh in fresh/<size>.
 		refreshed = true
 		if err := refresh(in.Dir, cp, n, sig, pub, first, now); err != nil {
 			return cp, false, err
 		}
 	} else {
-		// Readers try only the first line matching a name and key hash, so a line there that
-		// does not verify (a decoy, or damage) is replaced rather than shadowing this one.
-		placed := false
-		for i, s := range n.Sigs {
-			if s.Name == sig.Name && s.KeyHash == sig.KeyHash {
-				n.Sigs[i], placed = sig, true
-				break
-			}
-		}
-		if !placed {
-			n.Sigs = append(n.Sigs, sig)
-		}
+		place(n, sig)
 		if err := writeAtomic(checkpointPath(in.Dir, cp.Size), n.Bytes()); err != nil {
 			return cp, false, err
 		}
 	}
 	return cp, refreshed, saveState(in.StatePath, LogState{Origin: in.Origin, LogKey: formatLogKey(in.LogKey), Size: cp.Size,
-		Root: base64.StdEncoding.EncodeToString(cp.Root[:]), LastCosigned: now})
+		Root: base64.StdEncoding.EncodeToString(cp.Root[:]), LastCosigned: now,
+		Cosignature: base64.StdEncoding.EncodeToString(ownLine(n, in.Name, pub).Blob), ClockResets: resets})
+}
+
+// place puts sig into n. Readers try only the first line matching a name and key hash, so a
+// line there that does not verify (a decoy, or damage) is replaced rather than shadowing sig.
+func place(n *Note, sig SigLine) {
+	for i, s := range n.Sigs {
+		if s.Name == sig.Name && s.KeyHash == sig.KeyHash {
+			n.Sigs[i] = sig
+			return
+		}
+	}
+	n.Sigs = append(n.Sigs, sig)
+}
+
+// ownLine is the first line in n under this witness's name and key hash, the one readers use.
+func ownLine(n *Note, name string, pub ed25519.PublicKey) SigLine {
+	kh := keyHash(name, algCosignV1, pub)
+	for _, s := range n.Sigs {
+		if s.Name == name && s.KeyHash == kh {
+			return s
+		}
+	}
+	return SigLine{}
+}
+
+// resubmit handles a checkpoint the witness cosigned last time that no longer carries its
+// cosignature. Without in.Resubmit it refuses and says what it found. With it, it puts back
+// the cosignature kept in the state file, if that verifies on the checkpoint, and writes it.
+func resubmit(in CosignInput, st *LogState, old *Note, pub ed25519.PublicKey) error {
+	what := "has been removed"
+	if ownLine(old, in.Name, pub).Name != "" {
+		what = "has been replaced by a line under this witness's name and key that does not verify (a decoy, or damage)"
+	}
+	if !in.Resubmit {
+		return fmt.Errorf("this witness's cosignature on checkpoint %d %s; refusing to cosign. "+
+			"If the pull request that carried it was closed unmerged, or the line was damaged, rerun with --resubmit to put it back from the state file", st.Size, what)
+	}
+	blob, err := base64.StdEncoding.Strict().DecodeString(st.Cosignature)
+	if err != nil || st.Cosignature == "" {
+		return fmt.Errorf("this witness's cosignature on checkpoint %d %s, and the state file holds no copy of it to put back", st.Size, what)
+	}
+	sig := SigLine{Name: in.Name, KeyHash: keyHash(in.Name, algCosignV1, pub), Blob: blob}
+	place(old, sig)
+	if _, ok := old.CosignedBy(in.Name, pub); !ok {
+		return fmt.Errorf("the cosignature kept in the state file does not verify on checkpoint %d; refusing to cosign", st.Size)
+	}
+	return writeAtomic(checkpointPath(in.Dir, st.Size), old.Bytes())
 }
 
 // lockWitness stops two runs of one witness from cosigning at once. Each reads a checkpoint,
@@ -167,8 +254,16 @@ func lockWitness(statePath string) (release func(), err error) {
 }
 
 // lastCosigned is the newest time among name's cosignatures in the log: on every checkpoint,
-// and in fresh/ for the latest one.
-func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latestText string) (uint64, error) {
+// and in fresh/ for the latest one. Times inside a recorded clock reset are left out.
+func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latestText string, resets []ClockReset) (uint64, error) {
+	reset := func(t uint64) bool {
+		for _, r := range resets {
+			if t > r.From && t <= r.To {
+				return true
+			}
+		}
+		return false
+	}
 	sizes, err := Sizes(dir)
 	if err != nil {
 		return 0, err
@@ -184,12 +279,12 @@ func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latest
 		if err != nil {
 			return 0, err
 		}
-		if t, ok := n.CosignedBy(name, pub); ok && t > last {
+		if t, ok := n.CosignedBy(name, pub); ok && t > last && !reset(t) {
 			last = t
 		}
 	}
 	if f, err := ReadFresh(dir, latest, latestText); err == nil && f != nil {
-		if t, ok := f.CosignedBy(name, pub); ok && t > last {
+		if t, ok := f.CosignedBy(name, pub); ok && t > last && !reset(t) {
 			last = t
 		}
 	}
@@ -232,16 +327,7 @@ func refresh(dir string, cp Checkpoint, n *Note, sig SigLine, pub ed25519.Public
 		return fmt.Errorf("the clock has not moved past this witness's last cosignature at %s; nothing refreshed",
 			time.Unix(int64(newest), 0).UTC().Format(time.RFC3339))
 	}
-	placed := false
-	for i, s := range f.Sigs {
-		if s.Name == sig.Name && s.KeyHash == sig.KeyHash {
-			f.Sigs[i], placed = sig, true
-			break
-		}
-	}
-	if !placed {
-		f.Sigs = append(f.Sigs, sig)
-	}
+	place(f, sig)
 	return writeAtomic(freshPath(dir, cp.Size), f.Bytes())
 }
 
