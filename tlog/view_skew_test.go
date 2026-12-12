@@ -3,6 +3,7 @@ package tlog
 import (
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -45,5 +46,34 @@ func TestLookupIgnoresFutureCosignatures(t *testing.T) {
 	// Within the allowed skew, a cosignature slightly ahead still counts.
 	if inc := v.Lookup(entry("a"), time.Unix(2000-60, 0)); !inc.Witnessed || inc.At.Unix() != 2000 {
 		t.Fatalf("time bound %+v, want the cosignature one minute ahead", inc)
+	}
+}
+
+// A cosignature at 2^63 or later on the latest checkpoint is a newest time far in the future,
+// so the witness is not fresh. A plain conversion wrapped it to a date long past, and an older
+// refresh then made the witness look fresh.
+func TestFreshnessWithFarFutureCosignature(t *testing.T) {
+	l := newLog(t, "a")
+	n, _, err := ReadCheckpoint(l.dir, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &Note{Text: n.Text, Sigs: []SigLine{n.Sigs[0], mustCosign("witness-b", l.witness, n.Text, 3000)}}
+	n.Sigs = append(n.Sigs, mustCosign("witness-b", l.witness, n.Text, 1<<63))
+	if err := os.WriteFile(checkpointPath(l.dir, 1), n.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(l.dir, freshDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(freshPath(l.dir, 1), f.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v, err := OpenView(l.dir, origin, pubOf(l.op), []Witness{{Name: "witness-b", Key: pubOf(l.witness)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.FreshWitnesses(time.Unix(3000, 0), time.Hour); got != 0 {
+		t.Fatalf("%d fresh witnesses, want 0: the witness's newest time is far in the future", got)
 	}
 }

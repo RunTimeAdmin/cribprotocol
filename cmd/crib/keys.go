@@ -31,6 +31,10 @@ func readPassphrase(prompt string, confirm bool) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", passphraseEnv, err)
 		}
+		// Anyone who can read this file can decrypt the key, so say so when others can.
+		if open, err := othersCanRead(path); err == nil && open {
+			fmt.Fprintf(os.Stderr, "warning: %s (%s) can be read by other users, which defeats the key's encryption; make it readable by its owner only\n", passphraseEnv, path)
+		}
 		p := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 		if p == "" {
 			return "", fmt.Errorf("%s names an empty file", passphraseEnv)

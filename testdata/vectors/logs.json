@@ -166,23 +166,20 @@
     },
     {
       "dir": "future-cosignature",
-      "tests": "cosignatures more than 5 minutes after the reader's clock set no time bound, including one at 2^63, which a 64-bit signed reader would wrap to a date before 1970",
+      "tests": "cosignatures more than 5 minutes after the reader's clock set no time bound: w1's on checkpoint 3 at 2^63, which a 64-bit signed reader would wrap to a date before 1970, and w2's on checkpoint 6 an hour ahead",
       "log_valid": true,
       "entries": [
         {
           "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
-          "kind": "sidecar",
-          "witnessed_at": 1765500100
+          "kind": "sidecar"
         },
         {
           "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
-          "kind": "sidecar",
-          "witnessed_at": 1765500100
+          "kind": "sidecar"
         },
         {
           "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
-          "kind": "withdrawal",
-          "witnessed_at": 1765500100
+          "kind": "withdrawal"
         },
         {
           "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
@@ -212,6 +209,52 @@
           "max_age_seconds": 604800,
           "fresh_witnesses": 1
         }
+      ]
+    },
+    {
+      "dir": "witness-clock-backwards",
+      "tests": "w1's clock went back 47 hours: its cosignature on checkpoint 6 is earlier than its cosignature on checkpoint 3, so it sets no bound, and entries 0 to 2 keep w1's time on checkpoint 3",
+      "log_valid": true,
+      "entries": [
+        {
+          "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "d3954c0a120b781d69ef1b4ca2038578c38162156a34d88dc7e1e07709c26ba5",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        }
+      ],
+      "latest": {
+        "w1": 1765510000,
+        "w2": 1765500200
+      },
+      "withdrawn": [
+        "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+        "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+        "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba"
       ]
     },
     {
