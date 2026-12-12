@@ -8,6 +8,15 @@
 <link rel="canonical" href="https://cribprotocol.com/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cribprotocol.com/">
+<meta property="og:title" content="Crib Protocol">
+<meta property="og:description" content="Signed notes on what someone checked in a model archive, and when. Verify offline, count only the attesters you trust.">
+<meta property="og:image" content="https://cribprotocol.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Crib Protocol: a smiling luggage tag tied to a crate, beside the line: signed notes on what someone checked in a model archive, and when.">
+<meta name="twitter:card" content="summary_large_image">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 </head>
 <body>
@@ -24,6 +33,7 @@
 
 <main id="main">
 <section class="lede">
+  {{MASCOT}}
   <h1>Signed notes on what someone checked in a model archive, and when.</h1>
   <p>An attester signs a small sidecar file that lists the files they looked at and the checks they ran. Anyone can verify it offline against the files on their own disk, and count only the attesters they trust.</p>
   <p class="status">Draft v0.1. The format may still change.</p>

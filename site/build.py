@@ -52,7 +52,9 @@ def spec_page(index_html):
     head = head.replace(
         "<title>Crib Protocol: signed notes on what was checked</title>",
         f"<title>Crib Protocol {VERSION} specification (draft)</title>")
-    head = head.replace('href="https://cribprotocol.com/"', 'href="https://cribprotocol.com/spec.html"')
+    head = head.replace('"https://cribprotocol.com/"', '"https://cribprotocol.com/spec.html"')
+    head = head.replace('<meta property="og:title" content="Crib Protocol">',
+                        f'<meta property="og:title" content="Crib Protocol {VERSION} specification (draft)">')
     head = head.replace(
         head[head.index('<meta name="description"'):head.index(">", head.index('<meta name="description"')) + 1],
         f'<meta name="description" content="The Crib Protocol {VERSION} draft specification: sidecar format, verification, policy, witness log and withdrawals.">')
@@ -64,6 +66,12 @@ def spec_page(index_html):
     return f'{head}<body class="spec">\n{header}<main id="main">\n{body}\n{note}\n</main>\n\n{footer}'
 
 
+def mascot():
+    """The tag drawing, inlined so the page's stylesheet colours it (light and dark)."""
+    with open(os.path.join(SITE, "crib-tag.svg"), encoding="utf-8") as f:
+        return f.read().strip()
+
+
 def size_label(n):
     return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
 
@@ -72,7 +80,7 @@ def main():
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
-    for name in ("style.css", "favicon.svg", ".htaccess"):
+    for name in ("style.css", "favicon.svg", "og.png", ".htaccess"):
         shutil.copyfile(os.path.join(SITE, name), os.path.join(DIST, name))
 
     data = vectors_zip()
@@ -82,7 +90,8 @@ def main():
 
     with open(os.path.join(SITE, "index.html"), encoding="utf-8") as f:
         index = f.read()
-    page = (index.replace("{{VECTORS_ZIP}}", html.escape(ZIP_NAME))
+    page = (index.replace("{{MASCOT}}", mascot())
+                 .replace("{{VECTORS_ZIP}}", html.escape(ZIP_NAME))
                  .replace("{{VECTORS_SIZE}}", size_label(len(data)))
                  .replace("{{VECTORS_SHA256}}", digest))
     if "{{" in page:
