@@ -35,11 +35,15 @@ type View struct {
 	cps    []witnessedCheckpoint
 }
 
+// witnessedCheckpoint is a checkpoint's size and its trusted cosignatures.
 type witnessedCheckpoint struct {
 	size uint64
-	by   string
-	at   uint64
-	ok   bool
+	sigs []cosignature
+}
+
+type cosignature struct {
+	by string
+	at uint64
 }
 
 // OpenView verifies every checkpoint in dir: signed by logKey under origin, and its root equal
@@ -87,9 +91,7 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 			if !ok {
 				continue
 			}
-			if !wc.ok || t < wc.at {
-				wc = witnessedCheckpoint{size: size, by: w.Name, at: t, ok: true}
-			}
+			wc.sigs = append(wc.sigs, cosignature{by: w.Name, at: t})
 			if at := time.Unix(int64(t), 0).UTC(); at.After(v.Latest[w.Name]) {
 				v.Latest[w.Name] = at
 			}
@@ -127,15 +129,27 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 }
 
 // Lookup reports whether entry is in the log and the earliest trusted cosignature covering it.
-func (v *View) Lookup(entry Hash) Inclusion {
+// Cosignatures timed more than maxClockSkew after now are ignored: a witness whose clock is
+// that far ahead proves nothing, and a time past the year 292 billion would otherwise wrap
+// to a date before 1970 and win as the earliest.
+func (v *View) Lookup(entry Hash, now time.Time) Inclusion {
 	i, ok := v.index[entry]
 	if !ok {
 		return Inclusion{}
 	}
 	inc := Inclusion{Logged: true, Index: i}
+	limit := now.Add(maxClockSkew).Unix()
+	var best uint64
 	for _, c := range v.cps {
-		if c.ok && c.size > uint64(i) && (!inc.Witnessed || time.Unix(int64(c.at), 0).Before(inc.At)) {
-			inc.Witnessed, inc.By, inc.At, inc.Size = true, c.by, time.Unix(int64(c.at), 0).UTC(), c.size
+		if c.size <= uint64(i) {
+			continue
+		}
+		for _, s := range c.sigs {
+			if limit < 0 || s.at > uint64(limit) || (inc.Witnessed && s.at >= best) {
+				continue
+			}
+			best = s.at
+			inc.Witnessed, inc.By, inc.At, inc.Size = true, s.by, time.Unix(int64(s.at), 0).UTC(), c.size
 		}
 	}
 	return inc

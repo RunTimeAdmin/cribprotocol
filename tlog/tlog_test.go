@@ -252,14 +252,14 @@ func TestViewEarliestWitness(t *testing.T) {
 		{"never-added", false, false, 0, 0},
 	}
 	for _, c := range cases {
-		inc := v.Lookup(entry(c.e))
+		inc := v.Lookup(entry(c.e), testNow)
 		if inc.Logged != c.logged || inc.Witnessed != c.witnessed || (c.witnessed && (inc.At.Unix() != c.at || inc.Size != c.size)) {
 			t.Errorf("%s: got %+v", c.e, inc)
 		}
 	}
 	// A witness the consumer has not listed proves nothing.
 	v, _ = OpenView(l.dir, origin, pubOf(l.op), []Witness{{Name: "witness-b", Key: pubOf(newKey(t))}})
-	if v.Lookup(entry("a")).Witnessed {
+	if v.Lookup(entry("a"), testNow).Witnessed {
 		t.Error("cosignature counted under a key the consumer does not trust")
 	}
 }
@@ -332,3 +332,6 @@ func mustCosign(name string, priv ed25519.PrivateKey, text string, t uint64) Sig
 	}
 	return s
 }
+
+// testNow is the verifier's clock in tests: after every cosignature time they use.
+var testNow = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)

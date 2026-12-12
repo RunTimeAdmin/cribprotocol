@@ -275,6 +275,27 @@
       "tests": "one key under two witness names is refused"
     },
     {
+      "name": "witness-name-plus",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nwitness w+3 ed25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a witness name follows the signed-note name rule: no '+'"
+    },
+    {
+      "name": "witness-name-invisible",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nwitness w​3 ed25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a witness name with a zero-width space is refused, not left to never match"
+    },
+    {
+      "name": "log-origin-control",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/\u0001x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a log origin follows the same name rule: no control characters"
+    },
+    {
       "name": "witness-is-log-key",
       "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nwitness w3 ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\n",
       "sidecars": null,

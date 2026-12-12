@@ -307,11 +307,12 @@ def parse_policy(text: str):
             continue
         f = line.split()
         if f[0] == "log":
-            if len(f) != 3 or pol["log"] is not None or not key_ok(f[2]):
+            if len(f) != 3 or pol["log"] is not None or not name_ok(f[1]) or not key_ok(f[2]):
                 return None
             pol["log"] = (f[1], f[2])
         elif f[0] == "witness":
-            if len(f) != 3 or not key_ok(f[2]) or f[1] in pol["witnesses"] or f[2] in pol["witnesses"].values():
+            if (len(f) != 3 or not name_ok(f[1]) or not key_ok(f[2]) or f[1] in pol["witnesses"]
+                    or f[2] in pol["witnesses"].values()):
                 return None
             pol["witnesses"][f[1]] = f[2]
         elif f[0] == "threshold":
@@ -422,9 +423,10 @@ def _read(path: str) -> bytes:
         return f.read()
 
 
-def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, bytes]) -> dict:
+def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, bytes], now: int) -> dict:
     """Reads a log folder as section 7.3 says, raising Refused if a reader must refuse it.
-    Returns the entries in order, each entry's earliest trusted cosignature time, each trusted
+    Returns the entries in order, each entry's earliest trusted cosignature time no more than 5
+    minutes after now (a witness whose clock is further ahead proves nothing), each trusted
     witness's freshness time on the latest checkpoint, and the withdrawals."""
     raw = _read(os.path.join(folder, "entries.txt")).decode("ascii", "replace")
     if raw and not raw.endswith("\n"):
@@ -440,7 +442,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     names = os.listdir(cp_dir)
     if not names or any(not re.fullmatch(r"0|[1-9][0-9]*", n) for n in names):
         raise Refused("checkpoints/ is empty or holds something other than checkpoints")
-    covered_by = []  # (size, earliest trusted cosignature time or None)
+    covered_by = []  # (size, trusted cosignature times)
     latest_text, latest_times = None, {}
     for size in sorted(int(n) for n in names):
         note = parse_note(_read(os.path.join(cp_dir, str(size))))
@@ -449,7 +451,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
                 or size > len(leaves) or tree_hash(leaves[:size]) != cp[2]):
             raise Refused(f"checkpoint {size} is not a valid checkpoint of these entries by the log key")
         times = {w: t for w, pub in witnesses.items() if (t := cosigned_at(note, w, pub)) is not None}
-        covered_by.append((size, min(times.values()) if times else None))
+        covered_by.append((size, list(times.values())))
         latest_text, latest_times = note[0], times
     if covered_by[-1][0] != len(leaves):
         raise Refused("entries no checkpoint covers")
@@ -487,7 +489,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
             signers[e] = doc["predicate"]["attester"]["key"]
 
     def bound(i):
-        times = [t for size, t in covered_by if size > i and t is not None]
+        times = [t for size, ts in covered_by if size > i for t in ts if t <= now + 300]
         return min(times) if times else None
 
     return {"entries": entries, "kinds": kinds, "witnessed_at": [bound(i) for i in range(len(entries))],
@@ -520,7 +522,7 @@ def check_logs(index_path: str) -> bool:
         problems = []
         dir_ = os.path.join(folder, c["dir"])
         try:
-            log = read_log(dir_, idx["origin"], key_bytes(idx["log_key"]), witnesses)
+            log = read_log(dir_, idx["origin"], key_bytes(idx["log_key"]), witnesses, idx["now"])
         except Refused as e:
             log, why = None, str(e)
         if (log is not None) != c["log_valid"]:

@@ -97,7 +97,7 @@ func TestAgentSignerSignsSidecarsLogsAndCosignatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := tlog.OpenView(dir, testOrigin, w.op.Public().(ed25519.PublicKey), []tlog.Witness{{Name: "wit", Key: wit.Public().(ed25519.PublicKey)}})
-	if err != nil || !v.Lookup(mustHash(t, data)).Witnessed {
+	if err != nil || !v.Lookup(mustHash(t, data), testNow).Witnessed {
 		t.Fatalf("log written through the agent does not verify: %v", err)
 	}
 }

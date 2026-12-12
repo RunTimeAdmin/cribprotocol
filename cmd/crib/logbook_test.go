@@ -325,3 +325,6 @@ func TestStaleLogRefused(t *testing.T) {
 		t.Fatalf("log-fresh policy verified without --log: exit %d", code)
 	}
 }
+
+// testNow is the verifier's clock in tests: after every cosignature time they use.
+var testNow = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
