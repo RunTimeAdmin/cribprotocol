@@ -50,6 +50,27 @@ jobs:
             go test -run '^$' -fuzz "^${t#*:}\$" -fuzztime 20s "./${t%%:*}"
           done
 
+  windows:
+    # Key-file permissions, the ssh-agent named pipe and the witness lock have Windows-only code.
+    name: windows (vet, test)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go test, then list skipped tests
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./... | tee test.log | grep -E '^(ok|FAIL|---)' | grep -v -- '--- PASS'
+          echo "skipped:"; grep -A1 -- '--- SKIP' test.log || echo "none"
+
   vectors-and-site:
     name: vectors (independent Python checker) and site build
     runs-on: ubuntu-24.04
