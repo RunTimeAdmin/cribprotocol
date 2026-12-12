@@ -211,6 +211,19 @@ An attester takes back sidecars with a withdrawal: a DSSE envelope like a sideca
 
 A withdrawal takes effect when it is in the log the verifier reads, and only for sidecars signed by its own `key`: nobody can withdraw someone else's sidecar. It cannot be undone; an attester who withdrew by mistake signs a new sidecar.
 
+### 8.1 Rotating a key
+
+v0.1 has no message linking an old key to a new one. A key is trusted only because a verifier's policy lists it, so rotating a key means changing policies:
+
+1. The attester makes a new key and gives it to policy authors over the channel they used for the old one. A sidecar or the log is not that channel: anything signed by the old key proves nothing if that key is the reason for rotating.
+2. The attester signs with the new key from then on, and re-signs any earlier sidecars that should keep counting.
+3. Each policy author replaces the old key with the new one in a single edit. A policy that lists both lets one attester count twice toward `threshold`.
+4. The attester logs an `all_by_key` withdrawal under the old key once policies have moved. From then on, nothing the old key signed counts for a verifier that reads the log, including sidecars signed later.
+
+For a lost or stolen key, step 4 comes first. It needs only the old key, which the thief also has, but a thief can never undo it, so it shuts the key off for every verifier that reads the log. The rest follows as above.
+
+A signed "this key hands over to that key" message is left out on purpose. It would be signed by the old key, so a thief could name their own key as the successor, at exactly the moment the old key is in doubt.
+
 ## 9. Test vectors
 
 - `testdata/vectors/sidecars.json` indexes `testdata/vectors/sidecars/`: 47 sidecars, each exact bytes. For each, `valid` says whether a v0.1 verifier must accept it, and `signature_valid` says whether the signature alone is good (one signature, verifying over the decoded payload with the key named in it). Valid ones also give the attester key and `payload_sha256`. Many invalid vectors have good signatures, so a verifier that checks only signatures will accept them and fail the suite.
@@ -236,4 +249,5 @@ A withdrawal takes effect when it is in the log the verifier reads, and only for
 - Logs larger than a git repo: C2SP `tlog-tiles` and consistency proofs in place of re-reading every entry.
 - Public submission to a log, with per-submitter limits.
 - Requiring witnessed sidecars in the policy.
-- Key rotation, and keys other than Ed25519.
+- A successor key named in advance, so a rotation can be checked without waiting for every policy author (8.1).
+- Keys other than Ed25519.
