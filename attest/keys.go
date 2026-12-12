@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 
+	"filippo.io/age"
+	"filippo.io/age/armor"
 	"filippo.io/edwards25519"
 )
 
@@ -43,41 +45,122 @@ func ParsePublicKey(s string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(b), nil
 }
 
-// GenerateKeyFile writes a new private key to path and returns the public key string.
-// It refuses to overwrite an existing file.
-// shortcut: mode 0600 does nothing on Windows, where the file relies on the profile folder's ACLs; revisit in the key custody session.
-func GenerateKeyFile(path string) (string, error) {
+// GenerateKeyFile writes a new private key to path and returns the public key string. With a
+// non-empty passphrase the file is encrypted (see EncryptKey). It refuses to overwrite an
+// existing file, and the file is readable by its owner only.
+func GenerateKeyFile(path, passphrase string) (string, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return "", err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	data := plainKeyFile(priv)
+	if passphrase != "" {
+		if data, err = EncryptKey(data, passphrase); err != nil {
+			return "", err
+		}
+	}
+	if err := WriteKeyFile(path, data); err != nil {
 		return "", err
-	}
-	_, werr := fmt.Fprintf(f, "%s\n%s\n", keyFileHeader, hex.EncodeToString(priv.Seed()))
-	cerr := f.Close()
-	if werr != nil {
-		return "", werr
-	}
-	if cerr != nil {
-		return "", cerr
 	}
 	return FormatPublicKey(pub), nil
 }
 
-// ReadKeyFile loads a private key written by GenerateKeyFile.
-func ReadKeyFile(path string) (ed25519.PrivateKey, error) {
+func plainKeyFile(priv ed25519.PrivateKey) []byte {
+	return fmt.Appendf(nil, "%s\n%s\n", keyFileHeader, hex.EncodeToString(priv.Seed()))
+}
+
+// WriteKeyFile creates path, readable and writable by its owner only, and writes data to it. It
+// refuses to overwrite an existing file. The permissions are set before anything is written.
+func WriteKeyFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := restrictToOwner(path); err != nil {
+		f.Close()
+		os.Remove(path)
+		return fmt.Errorf("restricting %s to its owner: %w", path, err)
+	}
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if werr != nil {
+		return werr
+	}
+	return cerr
+}
+
+// EncryptKey encrypts a key file's contents with a passphrase, as an armored age file (scrypt).
+// The age command line tool can decrypt it too: age -d key.age.
+func EncryptKey(plain []byte, passphrase string) ([]byte, error) {
+	r, err := age.NewScryptRecipient(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	aw := armor.NewWriter(&out)
+	w, err := age.Encrypt(aw, r)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(plain); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	if err := aw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// IsEncryptedKey reports whether key file contents are encrypted.
+func IsEncryptedKey(data []byte) bool {
+	return bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte(armor.Header))
+}
+
+// ParseKeyFile reads key file contents. An encrypted key is decrypted with the passphrase that
+// passphrase returns; it is called only for an encrypted key, and may be nil otherwise.
+func ParseKeyFile(data []byte, passphrase func() (string, error)) (ed25519.PrivateKey, error) {
+	if IsEncryptedKey(data) {
+		if passphrase == nil {
+			return nil, errors.New("the key is encrypted and no passphrase was given")
+		}
+		pass, err := passphrase()
+		if err != nil {
+			return nil, err
+		}
+		id, err := age.NewScryptIdentity(pass)
+		if err != nil {
+			return nil, err
+		}
+		r, err := age.Decrypt(armor.NewReader(bytes.NewReader(data)), id)
+		if err != nil {
+			return nil, fmt.Errorf("decrypting the key (wrong passphrase?): %w", err)
+		}
+		if data, err = io.ReadAll(io.LimitReader(r, 4096)); err != nil {
+			return nil, fmt.Errorf("decrypting the key: %w", err)
+		}
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) != 2 || fields[0] != keyFileHeader || !isLowerHex(fields[1], ed25519.SeedSize*2) {
+		return nil, errors.New("not a crib key file")
+	}
+	seed, _ := hex.DecodeString(fields[1])
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// ReadKeyFile loads a private key written by GenerateKeyFile, plain or encrypted.
+func ReadKeyFile(path string, passphrase func() (string, error)) (ed25519.PrivateKey, error) {
 	data, err := readLimited(path, 4096)
 	if err != nil {
 		return nil, err
 	}
-	fields := strings.Fields(string(data))
-	if len(fields) != 2 || fields[0] != keyFileHeader || !isLowerHex(fields[1], ed25519.SeedSize*2) {
-		return nil, fmt.Errorf("%s is not a crib key file", path)
+	k, err := ParseKeyFile(data, passphrase)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	seed, _ := hex.DecodeString(fields[1])
-	return ed25519.NewKeyFromSeed(seed), nil
+	return k, nil
 }
 
 // readLimited reads a whole file but refuses one larger than max bytes.
