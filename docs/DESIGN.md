@@ -22,9 +22,9 @@ OpenFace (openface.co, repo openface-ai/openface, MIT, Go, created 2026-12-10) a
 
 - **It already has Ed25519 witnesses.** `pkg/manifest` signs `sha256(json.Marshal(manifest))` with `attestations`, `summary` and `tier` blanked first, and appends `{witness_id, public_key_hex, signature_hex, signed_at}` inside the manifest itself.
 - **The signature says nothing about what was checked.** A witness signature means "this key signed this manifest". It does not say whether the witness recomputed hashes, compared against upstream, read the licence, or loaded the weights.
-- **`signed_at` and `witness_id` are not signed.** Both sit in the attestation entry, and the entry list is cleared before the digest is taken. Anyone holding the manifest can change the timestamp without breaking the signature.
+- **`signed_at` and `witness_id` are not signed.** Both sit in the attestation entry, and the entry list is cleared before the digest is taken. Anyone holding the manifest can change the timestamp without breaking the signature. *Update:* v0.3.5 (`ac996d4`, advisory GHSA-fcjf-85w2-g7qf) adds `signature_v2_hex`, which signs both; v1 attestations without it still leave them unsigned.
 - **The trusted set is OpenFace's own two keys.** `DefaultTrustedWitnessKeys` pins two keys, both OpenFace-run (an EPYC primary and a Helsinki node). Self-hosted gateways get no pinning unless the operator sets one.
-- **The signed bytes depend on Go's `json.Marshal`.** There is no written canonical form, so a non-Go verifier has to copy Go's output byte for byte. The signature is over a bare digest with no domain separation.
+- **The signed bytes depend on Go's `json.Marshal`.** There is no written canonical form, so a non-Go verifier has to copy Go's output byte for byte. The v1 signature is over a bare digest with no domain separation; v0.3.5's v2 signature adds an `openface-witness-v2` prefix.
 - **The "security" field is an extension check.** `.bin`, `.pt`, `.pkl` and similar mark a manifest `caution_pickle`; nothing opens the files.
 
 So the concept note's gap holds, and it is sharper than "nobody signs": OpenFace signs, but its signatures cannot answer *who checked what, and when*, and only OpenFace can add one. Crib fills that from outside, with no change to OpenFace.
@@ -224,7 +224,7 @@ Crib never stores or redistributes weights. `license.read` records a person's re
 
 ## Alternatives considered
 
-- **Just use OpenFace's witness attestations.** They carry no checks, leave the time unsigned, live inside the manifest, and only OpenFace's two keys are pinned by default. Crib can sit alongside them, and a small upstream fix for the unsigned `signed_at` is worth offering either way.
+- **Just use OpenFace's witness attestations.** They carry no checks, left the time unsigned before v0.3.5's v2 signature, live inside the manifest, and only OpenFace's two keys are pinned by default. Crib can sit alongside them. The upstream fix for the unsigned `signed_at` shipped in v0.3.5 (GHSA-fcjf-85w2-g7qf).
 - **Sigstore keyless (Fulcio + Rekor).** Mature and widely used, but identity comes from an OIDC certificate authority and the log has a single operator, which is the gatekeeper Crib avoids. Crib's use of in-toto and DSSE keeps the door open: an attester who wants Rekor can also upload there.
 - **OpenSSF Model Signing.** Aimed at the producer signing a model directory at release. Crib is for third parties checking after the fact. They complement each other; reuse its subject conventions where they line up (current spec status to be re-checked before phase 2).
 - **Custom JSON with JCS canonicalization.** Easier to read raw, but brings canonicalization bugs and no existing tooling. DSSE signs the bytes as sent, so there is nothing to canonicalize.
