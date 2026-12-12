@@ -1,17 +1,69 @@
-# Crib Protocol
+<p align="center">
+  <img src="docs/crib-tag.svg" width="240" alt="The Crib mascot: a smiling luggage tag with three ticked checks, tied to a crate of model files that carries witness stamps">
+</p>
 
-Signed attestations for content-addressed archives. An attester signs a small sidecar that says which files they checked, what they checked, and when. Anyone can verify it offline and decide whose word to count.
+<h1 align="center">Crib Protocol</h1>
 
-Status: draft v0.1. The format may still change. Do not rely on it for anything that matters yet.
+<p align="center">
+  Signed notes on what was checked.<br>
+  <a href="https://cribprotocol.com">Website</a> ·
+  <a href="docs/SPEC.md">Spec</a> ·
+  <a href="KEYS.md">Keys</a> ·
+  <a href="https://github.com/RunTimeAdmin/crib-log">Test log</a>
+</p>
 
-## What it does
+<p align="center">
+  <a href="https://github.com/RunTimeAdmin/cribprotocol/actions/workflows/ci.yml"><img src="https://github.com/RunTimeAdmin/cribprotocol/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+</p>
+
+> [!NOTE]
+> **v0.1 draft.** The tools work end to end: a real model archive is signed with the project's own key and sits in a public test log, which you can [check yourself](#try-it). But the format may still change, the only log is a test log with no outside witness yet, and nothing has had an outside audit. Don't rely on it for anything that matters yet.
+
+## Why
+
+A hash tells you two copies of a file are the same. It doesn't tell you whether anyone looked inside, compared it with where it came from, or read its licence. Mirrors and archives of open models widen that gap: you download from someone you may never have heard of, and the only promise is that the bytes match a list they also wrote.
+
+Crib lets anyone who checks an archive sign what they checked, and lets you decide whose word counts.
+
+## How it works
+
+```mermaid
+flowchart TB
+    A["Attester checks an archive"] -- signs --> S["Sidecar: file hashes + checks"]
+    S -- appended to --> L[("Append-only log")]
+    W["Witnesses"] -- cosign --> L
+    L -- "verified against your policy" --> V["You decide whose word counts"]
+```
 
 - **Sidecars.** A sidecar is a DSSE envelope (Ed25519) carrying an in-toto Statement: the SHA-256 of every file the attester checked, and the checks they ran, each reported as pass, fail or skipped.
 - **Your policy decides.** You list the attester keys you trust and how many must agree. Nobody else ranks or approves attesters.
-- **A witness log gives times.** Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962). Witnesses cosign it, which bounds when a sidecar existed. A witness log is agreement among the people who run and watch it, not global consensus.
+- **A witness log gives times.** Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962). Witnesses cosign it, which bounds when a sidecar existed and makes a rewrite of its history visible. A witness log is agreement among the people who run and watch it, not global consensus.
 - **Withdrawals.** An attester can take back a sidecar, or everything a lost key signed, with a signed withdrawal in the log.
 
 The rules are in [docs/SPEC.md](docs/SPEC.md). The reasons behind them are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/decision-discovery-withdrawal.md](docs/decision-discovery-withdrawal.md).
+
+## Try it
+
+The test log holds one sidecar, on the OpenFace archive of `Qwen/Qwen2.5-0.5B` at revision `060db6499f32`. This checks it against OpenFace's manifest without downloading the model. It needs Go 1.27.5 or later, git, curl and jq:
+
+```sh
+cd "$(mktemp -d)"
+git clone -q https://github.com/RunTimeAdmin/cribprotocol
+(cd cribprotocol && go build -o ../crib ./cmd/crib)
+git clone -q https://github.com/RunTimeAdmin/crib-log
+curl -fsS https://openface.co/api/v1/repos/model/Qwen/Qwen2.5-0.5B | jq '.manifest' > m.json
+cat > policy.txt <<'EOF'
+ed25519:19a91c371793eb0221fbc7c3c49ad1ac76f2714e7c5d555f2f2dcc4e265c23e8 RunTimeAdmin
+threshold 1
+require-check upstream.matched
+log cribprotocol.com/log/test-1 ed25519:f275631534b7859a3700112e2911816b81ddb97e0b0f7fd576c7f27d12e89349
+EOF
+./crib verify --policy policy.txt --manifest m.json --manifest-only --log crib-log
+```
+
+The policy trusts one attester key, requires the "matches Hugging Face upstream" check, and finds the sidecar in the log. It should end with `policy MET`: that key signed those checks for exactly the file hashes in the manifest. With `--manifest-only` it says nothing about files on your disk; give `--dir <folder>` instead to hash them too. Check both keys against [KEYS.md](KEYS.md) before you trust them.
+
+To watch the log as a witness, see [WITNESS.md](https://github.com/RunTimeAdmin/crib-log/blob/main/WITNESS.md).
 
 ## Build and test
 
@@ -43,6 +95,7 @@ crib key encrypt --in <plain key file> --out <file>
 crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
             [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
 crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder> [--state <file>]] [<sidecar>...]
+crib verify --policy <file> --manifest <m.json> --manifest-only [--log <folder>] [<sidecar>...]
 crib withdraw --key <file> --out <file> [--reason <text>] (--all | <sidecar>...)
 
 crib log init   --dir <log folder> --origin <name> --key <file>
@@ -50,6 +103,8 @@ crib log add    --dir <log folder> --key <file> <sidecar or withdrawal>...
 crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
                     --name <witness name> --key <file> --state <file>
 ```
+
+With `--log` and no sidecars named, `verify` finds the log's sidecars for the manifest's archive. `--manifest-only` checks sidecars against the manifest without reading any files.
 
 A policy file, one directive per line:
 

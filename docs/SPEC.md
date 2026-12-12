@@ -158,7 +158,7 @@ An operator MUST NOT append an entry that would take its log past a limit, and r
 
 v0.1 has no public submission: the operator decides what to append. An operator that accepts documents from others should limit how much each submitter may add, since everything appended is a permanent cost to every reader.
 
-The prototype stores a log as a folder: `entries.txt` (one lowercase hex entry per line), `checkpoints/<size>` (one note per size), `fresh/<size>` (refresh cosignatures, see 7.2), `sidecars/` and `withdrawals/`. Readers MUST refuse a log whose `entries.txt`, `checkpoints`, `fresh` or `fresh/<size>` is a symbolic link, since a pulled repo could point them anywhere.
+crib stores a log as a folder: `entries.txt` (one lowercase hex entry per line), `checkpoints/<size>` (one note per size), `fresh/<size>` (refresh cosignatures, see 7.2), `sidecars/` and `withdrawals/`. Readers MUST refuse a log whose `entries.txt`, `checkpoints`, `fresh` or `fresh/<size>` is a symbolic link, since a pulled repo could point them anywhere.
 
 ### 7.2 Witness rules
 
