@@ -102,6 +102,7 @@ crib log init   --dir <log folder> --origin <name> --key <file>
 crib log add    --dir <log folder> --key <file> <sidecar or withdrawal>...
 crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
                     --name <witness name> --key <file> --state <file>
+                    [--clock-checked <time>] [--resubmit]
 ```
 
 With `--log` and no sidecars named, `verify` finds the log's sidecars for the manifest's archive. `--manifest-only` checks sidecars against the manifest without reading any files.

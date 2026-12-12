@@ -20,6 +20,12 @@ type LogState struct {
 	// LastCosigned is a witness's newest cosignature time on this log. A witness refuses to
 	// cosign with an earlier clock. Verifiers leave it out.
 	LastCosigned uint64 `json:"last_cosigned,omitempty"`
+	// Cosignature is a witness's own cosignature on checkpoint Size, base64, kept so it can
+	// put it back if the log does not have it (crib witness cosign --resubmit).
+	Cosignature string `json:"cosignature,omitempty"`
+	// ClockResets are the times its operator said its clock was ahead (crib witness cosign
+	// --clock-checked).
+	ClockResets []ClockReset `json:"clock_resets,omitempty"`
 }
 
 func formatLogKey(k ed25519.PublicKey) string { return "ed25519:" + hex.EncodeToString(k) }

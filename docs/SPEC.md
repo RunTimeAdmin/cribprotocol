@@ -162,14 +162,14 @@ crib stores a log as a folder: `entries.txt` (one lowercase hex entry per line),
 
 ### 7.2 Witness rules
 
-A witness pins one log's origin and key, and remembers the last size and root it cosigned and the time of its newest cosignature. Before cosigning a new checkpoint it MUST check:
+A witness pins one log's origin and key, and remembers the last size and root it cosigned, its cosignature on that checkpoint, and the time of its newest cosignature. Before cosigning a new checkpoint it MUST check:
 
 1. the checkpoint is signed by the pinned key for the pinned origin;
 2. the checkpoint's size and root match the entries;
 3. the size is not smaller than the last size it cosigned;
 4. the first (last size) entries still give the root it cosigned;
 5. every entry has its published document, valid, with a matching payload hash;
-6. its clock is not earlier than its newest cosignature, remembered or found in the log. A clock that went backwards would give entries a bound earlier than the truth;
+6. its clock is not earlier than its newest cosignature, remembered or found in the log. A clock that went backwards would give entries a bound earlier than the truth. It SHOULD also stop when its clock is more than 48 hours past that cosignature: a clock far ahead signs a time that, once it arrives, makes an old copy of the log look fresh;
 7. the checkpoint at the last size it cosigned is still in the log and still carries its cosignature. A reader cannot tell a deleted checkpoint or a stripped cosignature from one never written, so the witness is where removing that evidence shows.
 
 A witness runs on a schedule, and cosigns the latest checkpoint each time, even when the log has not grown. A recent cosignature is how verifiers tell a current copy of the log from an old one. Each witness works in its own copy of the log, and runs one at a time: a cosignature is added by rewriting the checkpoint file, so two writers on one copy can lose a line. `crib witness cosign` holds a lock beside its state file while it cosigns and refuses to start while another run holds it.
@@ -177,6 +177,11 @@ A witness runs on a schedule, and cosigns the latest checkpoint each time, even 
 A witness MUST NOT replace or remove its first cosignature on a checkpoint: that cosignature's time is the bound verifiers report (7.3), and replacing it would move the bound later every time the witness ran. When it cosigns a checkpoint it has already cosigned, it writes the new cosignature to `fresh/<size>` instead. That file is a signed note with exactly the checkpoint's text, the log's signature, and each witness's newest refresh cosignature (never one older than the witness's line already there; if its clock has not moved past that line, it writes nothing and reports an error, so a stuck clock does not look like a refresh). It is a separate file so that a witness refreshing never rewrites the checkpoint.
 
 If any check fails it MUST refuse and SHOULD tell people, because a log that shrank, rewrote history or hid a document is lying to someone.
+
+Checks 6 and 7 can also stop a witness that did nothing wrong, so a witness needs a way on that its operator takes on purpose, one run at a time. `crib witness cosign` has two:
+
+- `--clock-checked <time>`, naming exactly the cosignature time a clock refusal showed, is the operator's word that the clock is right now. After a clock that was ahead, the witness records the span from now to that time and from then on leaves its own cosignatures in that span out of check 6. Verifiers need no change: they skip a cosignature more than 5 minutes ahead and one earlier than the same witness's on a smaller checkpoint (7.3), so cosigning again with the right clock can only make a bound later, never earlier. Because the flag must name that exact time, a copy left in a script cannot pass a later jump.
+- `--resubmit` puts back the witness's cosignature for check 7 from the copy it remembers, if that copy verifies on the checkpoint. It covers a cosignature the log never took (a pull request closed unmerged) and a line under the witness's name and key that does not verify. It never replaces a cosignature that verifies.
 
 ### 7.3 Reading the log
 
