@@ -19,7 +19,7 @@ The log operator key above is a test key. It signs only the test log, `cribproto
 
 - Each key does one job: the attester key never signs checkpoints, and the log key never signs sidecars.
 - Both are encrypted at rest and used by hand. Neither sits on a server or in CI.
-- A withdrawal of everything the attester key signed (`all_by_key`, spec section 8) was signed when the key was made and is kept offline. If the key is lost or stolen, that withdrawal goes into the log, and from then on nothing the key signed counts for a verifier that reads the log.
+- A withdrawal of everything the attester key signed (`all_by_key`, spec section 8) was signed when the key was made and is stored apart from the key, off the machine that uses it. If the key is lost or stolen, that withdrawal goes into the log, and from then on nothing the key signed counts for a verifier that reads the log.
 
 ## If a key changes
 
