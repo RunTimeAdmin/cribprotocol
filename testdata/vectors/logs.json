@@ -1,0 +1,303 @@
+{
+  "about": "Crib v0.1 log-folder vectors (sections 7 and 8). Each case is a log folder as a reader finds it, read with the origin, log key and trusted witnesses here (w3 also cosigns but is not trusted). Policy checks evaluate the log's published sidecars plus unlogged.crib.json against manifest.json. Keys are derived as Ed25519 seed = SHA-256(\"crib test vector key log folder \" + name); anyone can derive them, so never trust them.",
+  "origin": "cribprotocol.com/log/folder-vector",
+  "log_key": "ed25519:c02596a0de107fb02da775e3d97965b38f2d1185c145fdb7bfffebadf33fa504",
+  "witnesses": {
+    "w1": "ed25519:f3b8e5d510df362f05e3b0cf9b1558d2f40944ef198955bd1727055de7035958",
+    "w2": "ed25519:8fd8ef51f7514387767efff310ed04f655c6bea6f93bc0f75eac8b3b0c14d20c"
+  },
+  "keys": {
+    "alice": "ed25519:6a32173abf8e22783428fabccfe768af85a19f673253712f34dc6a553c21fdb2",
+    "bob": "ed25519:8dcf10236406ccf22ee44854b5d1a86b5cb6a17830fa8155cb1329c485041680",
+    "carol": "ed25519:10cbecbb454207bc585a7768421b326d463d76a0b9caefcbed5d28bc79a319a4",
+    "dave": "ed25519:9fcb540a9bba086727ae57a3ae504b610d2ab79e9e3af28369849857d811c8b5"
+  },
+  "manifest": "manifest.json",
+  "unlogged": "unlogged.crib.json",
+  "cases": [
+    {
+      "dir": "good",
+      "tests": "the full log: withdrawals by own key only, an untrusted witness ignored, fresh/6 counted for freshness only",
+      "log_valid": true,
+      "entries": [
+        {
+          "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "d3954c0a120b781d69ef1b4ca2038578c38162156a34d88dc7e1e07709c26ba5",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        }
+      ],
+      "latest": {
+        "w1": 1765510000,
+        "w2": 1765500200
+      },
+      "withdrawn": [
+        "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+        "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+        "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba"
+      ],
+      "fresh_checks": [
+        {
+          "now": 1765510060,
+          "max_age_seconds": 3600,
+          "fresh_witnesses": 1
+        },
+        {
+          "now": 1765510060,
+          "max_age_seconds": 86400,
+          "fresh_witnesses": 2
+        },
+        {
+          "now": 1765509400,
+          "max_age_seconds": 86400,
+          "fresh_witnesses": 1
+        },
+        {
+          "now": 1765509760,
+          "max_age_seconds": 86400,
+          "fresh_witnesses": 2
+        }
+      ],
+      "policy_checks": [
+        {
+          "policy": "ed25519:6a32173abf8e22783428fabccfe768af85a19f673253712f34dc6a553c21fdb2\ned25519:8dcf10236406ccf22ee44854b5d1a86b5cb6a17830fa8155cb1329c485041680\ned25519:10cbecbb454207bc585a7768421b326d463d76a0b9caefcbed5d28bc79a319a4\ned25519:9fcb540a9bba086727ae57a3ae504b610d2ab79e9e3af28369849857d811c8b5\n",
+          "counted": [
+            "bob",
+            "dave"
+          ],
+          "met": true
+        },
+        {
+          "policy": "ed25519:6a32173abf8e22783428fabccfe768af85a19f673253712f34dc6a553c21fdb2\ned25519:8dcf10236406ccf22ee44854b5d1a86b5cb6a17830fa8155cb1329c485041680\ned25519:10cbecbb454207bc585a7768421b326d463d76a0b9caefcbed5d28bc79a319a4\ned25519:9fcb540a9bba086727ae57a3ae504b610d2ab79e9e3af28369849857d811c8b5\nlog cribprotocol.com/log/folder-vector ed25519:c02596a0de107fb02da775e3d97965b38f2d1185c145fdb7bfffebadf33fa504\nwitness w1 ed25519:f3b8e5d510df362f05e3b0cf9b1558d2f40944ef198955bd1727055de7035958\nwitness w2 ed25519:8fd8ef51f7514387767efff310ed04f655c6bea6f93bc0f75eac8b3b0c14d20c\nlog-fresh 1 24h\nrequire-log\n",
+          "counted": [
+            "bob"
+          ],
+          "met": true
+        },
+        {
+          "policy": "ed25519:10cbecbb454207bc585a7768421b326d463d76a0b9caefcbed5d28bc79a319a4\n",
+          "counted": [],
+          "met": false
+        },
+        {
+          "policy": "ed25519:6a32173abf8e22783428fabccfe768af85a19f673253712f34dc6a553c21fdb2\n",
+          "counted": [],
+          "met": false
+        }
+      ]
+    },
+    {
+      "dir": "no-fresh",
+      "tests": "without fresh/, freshness comes from cosignatures on the latest checkpoint",
+      "log_valid": true,
+      "entries": [
+        {
+          "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "d3954c0a120b781d69ef1b4ca2038578c38162156a34d88dc7e1e07709c26ba5",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        }
+      ],
+      "latest": {
+        "w1": 1765500300,
+        "w2": 1765500200
+      },
+      "withdrawn": [
+        "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+        "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+        "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba"
+      ],
+      "fresh_checks": [
+        {
+          "now": 1765510060,
+          "max_age_seconds": 3600,
+          "fresh_witnesses": 0
+        }
+      ]
+    },
+    {
+      "dir": "old-fresh-ignored",
+      "tests": "fresh/ files for older checkpoints are ignored, even unreadable ones",
+      "log_valid": true,
+      "entries": [
+        {
+          "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "d3954c0a120b781d69ef1b4ca2038578c38162156a34d88dc7e1e07709c26ba5",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        }
+      ],
+      "latest": {
+        "w1": 1765510000,
+        "w2": 1765500200
+      },
+      "withdrawn": [
+        "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+        "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+        "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba"
+      ]
+    },
+    {
+      "dir": "entries-repeat",
+      "tests": "an entry appears twice",
+      "log_valid": false
+    },
+    {
+      "dir": "entries-uppercase",
+      "tests": "entries are lowercase hex",
+      "log_valid": false
+    },
+    {
+      "dir": "entries-no-final-newline",
+      "tests": "entries.txt must end with a newline",
+      "log_valid": false
+    },
+    {
+      "dir": "entries-uncovered",
+      "tests": "an entry no checkpoint covers, though its sidecar is published",
+      "log_valid": false
+    },
+    {
+      "dir": "entries-reordered",
+      "tests": "two entries swapped, so checkpoint 3's root no longer matches",
+      "log_valid": false
+    },
+    {
+      "dir": "checkpoint-past-entries",
+      "tests": "a checkpoint for more entries than entries.txt holds",
+      "log_valid": false
+    },
+    {
+      "dir": "checkpoint-wrong-key",
+      "tests": "checkpoint 3 signed by a key other than the log's",
+      "log_valid": false
+    },
+    {
+      "dir": "checkpoint-name-noncanonical",
+      "tests": "checkpoint files are named in canonical decimal",
+      "log_valid": false
+    },
+    {
+      "dir": "checkpoint-name-wrong-size",
+      "tests": "checkpoints/2 holds the checkpoint for size 3",
+      "log_valid": false
+    },
+    {
+      "dir": "checkpoint-stray-file",
+      "tests": "nothing but checkpoints may sit in checkpoints/",
+      "log_valid": false
+    },
+    {
+      "dir": "checkpoints-missing",
+      "tests": "a log with no checkpoints",
+      "log_valid": false
+    },
+    {
+      "dir": "fresh-wrong-text",
+      "tests": "fresh/6 is a copy of checkpoint 3, not of checkpoint 6",
+      "log_valid": false
+    },
+    {
+      "dir": "fresh-not-a-note",
+      "tests": "fresh/6 exists but is not a signed note",
+      "log_valid": false
+    },
+    {
+      "dir": "doc-missing",
+      "tests": "an entry with no published document",
+      "log_valid": false
+    },
+    {
+      "dir": "doc-in-both-folders",
+      "tests": "an entry published as both a sidecar and a withdrawal",
+      "log_valid": false
+    },
+    {
+      "dir": "doc-wrong-folder",
+      "tests": "a withdrawal published under sidecars/",
+      "log_valid": false
+    },
+    {
+      "dir": "doc-hash-mismatch",
+      "tests": "a published document whose payload hash is not its entry",
+      "log_valid": false
+    },
+    {
+      "dir": "doc-bad-signature",
+      "tests": "a published sidecar whose signature does not verify",
+      "log_valid": false
+    }
+  ]
+}

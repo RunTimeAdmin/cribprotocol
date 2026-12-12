@@ -234,6 +234,8 @@ A signed "this key hands over to that key" message is left out on purpose. It wo
 - `testdata/vectors/notes.json` indexes `testdata/vectors/notes/`: 20 checkpoint notes over three fixed entries (7.1). For each, `log_valid` says whether it is a v0.1 checkpoint for the given origin, signed by the log key, whose root is the tree hash of the first `size` entries, and `cosigned_at` gives the time of a valid cosignature by the witness, if there is one.
 - `testdata/vectors/policy.json` and `testdata/vectors/policy/`: 7 sidecars by six attesters over one manifest, and 33 policy files (section 5). For each policy, `policy_valid` says whether a verifier must accept it. For the 13 evaluation cases, `counted` names the attesters whose sidecars count against the manifest, with no folder and no log, and `met` says whether the policy is met.
 
+- `testdata/vectors/logs.json` and `testdata/vectors/logs/`: 21 log folders as a reader finds them (7.1 to 7.3, 8). Three are valid: for those, the index gives each entry's earliest trusted cosignature time, each trusted witness's freshness time on the latest checkpoint (with and without `fresh/`), the sidecars withdrawn by their own key, freshness counts at given times including the 5-minute skew, and which keys count for four policies, with and without `require-log`. The other 18 break one rule each and must be refused. An untrusted witness also cosigns, earliest, so a reader that trusts every cosignature reports the wrong time.
+
 `scripts/xverify.py --vectors <index>` checks every answer in any of these indexes, and the log vector, with an implementation that shares no code with `crib`.
 
 ## 10. Known limits
