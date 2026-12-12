@@ -5,7 +5,7 @@ The keys the Crib project uses itself. A Crib key is trusted only because a veri
 | Role | Key | Since |
 |---|---|---|
 | Attester, RunTimeAdmin | `ed25519:19a91c371793eb0221fbc7c3c49ad1ac76f2714e7c5d555f2f2dcc4e265c23e8` | 2026-12-12 |
-| Log operator | `ed25519:f275631534b7859a3700112e2911816b81ddb97e0b0f7fd576c7f27d12e89349` | 2026-12-12 |
+| Log operator, **test key** | `ed25519:f275631534b7859a3700112e2911816b81ddb97e0b0f7fd576c7f27d12e89349` | 2026-12-12 |
 
 To count the project's sidecars, add this line to your policy:
 
@@ -13,7 +13,7 @@ To count the project's sidecars, add this line to your policy:
 ed25519:19a91c371793eb0221fbc7c3c49ad1ac76f2714e7c5d555f2f2dcc4e265c23e8 RunTimeAdmin
 ```
 
-The live witness log has not started. Its origin and `log` policy line will be added here when it does.
+The log operator key above is a test key. It signs only the test log, `cribprotocol.com/log/test-1`, published at [github.com/RunTimeAdmin/crib-log](https://github.com/RunTimeAdmin/crib-log) while the tools are tried against a public repository. Do not rely on that log. The real log, `cribprotocol.com/log/1`, will start with a new log operator key, listed here when it does.
 
 ## How the keys are kept
 
