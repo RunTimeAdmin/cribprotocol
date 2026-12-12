@@ -1,0 +1,191 @@
+package attest
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// ValidSubjectName accepts a relative, forward-slash path that means the same file on Windows,
+// macOS and Linux and cannot leave the folder it is resolved in. Names come from untrusted
+// sidecars and manifests, so anything ambiguous is refused rather than cleaned up.
+// shortcut: no Unicode normalization check, so NFC and NFD spellings of one name are distinct subjects; add an NFC requirement if a real archive has non-ASCII names.
+func ValidSubjectName(name string) error {
+	if name == "" || len(name) > 1024 {
+		return errors.New("name must be 1 to 1024 bytes")
+	}
+	if !utf8.ValidString(name) {
+		return errors.New("name is not valid UTF-8")
+	}
+	for _, r := range name {
+		// U+FFFD is refused because Go's decoder turns a lone surrogate escape into it while
+		// other parsers keep the surrogate, so the same bytes would name different files.
+		if r < 0x20 || r == 0x7f || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 || r == utf8.RuneError {
+			return fmt.Errorf("name %q has a control or formatting character", name)
+		}
+		if strings.ContainsRune(`\:*?"<>|`, r) {
+			return fmt.Errorf("name %q has a character Windows cannot use in a path", name)
+		}
+	}
+	if strings.HasPrefix(name, "/") {
+		return fmt.Errorf("name %q is absolute", name)
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("name %q has an empty, . or .. segment", name)
+		}
+		if strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") {
+			return fmt.Errorf("name %q has a segment ending in a dot or space", name)
+		}
+		if windowsReserved(seg) {
+			return fmt.Errorf("name %q uses a reserved Windows device name", name)
+		}
+	}
+	return nil
+}
+
+func windowsReserved(seg string) bool {
+	base := strings.ToUpper(seg)
+	if i := strings.IndexByte(base, '.'); i >= 0 {
+		base = base[:i]
+	}
+	base = strings.TrimRight(base, " ") // "CON .txt" is the console too
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT") {
+		switch base[3:] {
+		case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³": // superscript 1-3 count too
+			return true
+		}
+	}
+	return false
+}
+
+// folder is a directory of artifact files. It lists names once and hashes each file at most
+// once, so several sidecars about one large model do not re-read it.
+type folder struct {
+	root   string // absolute, symlinks resolved
+	names  map[string]bool
+	hashes map[string]string
+}
+
+// openFolder lists every regular file under dir. Symlinks are refused.
+// shortcut: Hugging Face cache snapshots are symlinks into ../../blobs; add an opt-in to follow them when step 5 needs it.
+func openFolder(dir string) (*folder, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	f := &folder{root: root, names: map[string]bool{}, hashes: map[string]string{}}
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(rel)
+		if d.IsDir() {
+			// A .git folder can carry hooks or config that run commands, so it is never skipped
+			// quietly: crib refuses the folder instead of reporting it as fully attested.
+			if d.Name() == ".git" {
+				return fmt.Errorf("%s is a .git folder; point crib at the artifact files, not a git checkout", name)
+			}
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink; crib does not follow symlinks yet", name)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", name)
+		}
+		if err := ValidSubjectName(name); err != nil {
+			return err
+		}
+		if len(f.names) >= maxSubjects {
+			return fmt.Errorf("%s has more than %d files", dir, maxSubjects)
+		}
+		f.names[name] = true
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(f.names) == 0 {
+		return nil, fmt.Errorf("%s has no files", dir)
+	}
+	return f, nil
+}
+
+func (f *folder) sortedNames() []string {
+	out := make([]string, 0, len(f.names))
+	for n := range f.names {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// hash returns the SHA-256 of the named file. The name must have been listed by openFolder,
+// which keeps every read inside the folder: a name from a sidecar never reaches the filesystem
+// unless the walk already found that exact file.
+// shortcut: the file is opened by path after the walk, so a local process could swap it in between; fine for a single-user verifier, revisit for a shared service.
+func (f *folder) hash(name string) (string, error) {
+	if h, ok := f.hashes[name]; ok {
+		return h, nil
+	}
+	if !f.names[name] {
+		return "", errors.New("not in folder")
+	}
+	fh, err := os.Open(filepath.Join(f.root, filepath.FromSlash(name)))
+	if err != nil {
+		return "", err
+	}
+	defer fh.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, fh); err != nil {
+		return "", err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	f.hashes[name] = sum
+	return sum, nil
+}
+
+// checkSubjects compares each subject with the folder and reports files that are missing,
+// differ, or sit in the folder without being attested.
+func (f *folder) checkSubjects(subjects []Subject) []string {
+	var problems []string
+	attested := make(map[string]bool, len(subjects))
+	for _, s := range subjects {
+		attested[s.Name] = true
+		got, err := f.hash(s.Name)
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("%s: %v", s.Name, err))
+		case got != s.Digest["sha256"]:
+			problems = append(problems, fmt.Sprintf("%s: sha256 does not match", s.Name))
+		}
+	}
+	for _, n := range f.sortedNames() {
+		if !attested[n] {
+			problems = append(problems, fmt.Sprintf("%s: in folder but not attested", n))
+		}
+	}
+	return problems
+}

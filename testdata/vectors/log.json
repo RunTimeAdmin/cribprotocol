@@ -1,0 +1,17 @@
+{
+  "about": "A Crib witness log holding the payload_sha256 of each distinct valid sidecar vector, in index order. Keys are derived like the sidecar vectors (names log-operator and witness); never trust them.",
+  "origin": "cribprotocol.com/log/test-vector",
+  "entries": [
+    "fa694434c3753507e9a50574dcdc542292561e648f5f8e2543c30f5a50d2cdfb",
+    "c4a49ae506343c45517e5d3a999687ccc39d1e1940d811b78eced8d965d03511"
+  ],
+  "size": 2,
+  "root_base64": "x3Tjfx/YfdFMULin6GxSE4s0OG/t2X7cDoK346WZq7c=",
+  "log_key": "ed25519:44c8c226d7f11159147259e591c99db60a6d7d60dbfb8877cdb3ca3814627133",
+  "log_verifier_key": "cribprotocol.com/log/test-vector+bf773293+AUTIwibX8RFZFHJZ5ZHJnbYKbX1g2/uId82zyjgUYnEz",
+  "witness": "witness-test-vector",
+  "witness_key": "ed25519:0b3af77dcb24476822f8d25dde040701992463b234e9944bd37275d03c085d13",
+  "witness_verifier_key": "witness-test-vector+54c57b30+AQs6933LJEdoIvjSXd4EBwGZJGOyNOmUS9NyddA8CF0T",
+  "cosigned_at": 1765551845,
+  "checkpoint_file": "log-checkpoint"
+}

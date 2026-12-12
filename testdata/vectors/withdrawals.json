@@ -1,0 +1,40 @@
+{
+  "about": "Crib v0.1 withdrawal test vectors, keys as in sidecars.json. valid: a verifier must accept it as a withdrawal.",
+  "keys": null,
+  "vectors": [
+    {
+      "file": "good-named.crib.json",
+      "valid": true,
+      "signature_valid": true,
+      "attester": "ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+      "payload_sha256": "13220167e87a5956a46ea143476dd16ef58b1da68a65cbcb9c3cabb771ad2e6f",
+      "tests": "alice withdraws the sidecar vector good-full by its payload_sha256"
+    },
+    {
+      "file": "good-all-by-key.crib.json",
+      "valid": true,
+      "signature_valid": true,
+      "attester": "ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+      "payload_sha256": "4d6a00eef0662839dde4d3d02c76723162d717619098722ec30ee14cb3280ba4",
+      "tests": "alice withdraws every sidecar her key signed"
+    },
+    {
+      "file": "both-named-and-all.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "names sidecars and sets all_by_key"
+    },
+    {
+      "file": "in-toto-payload-type.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "a withdrawal under the sidecar payload type"
+    },
+    {
+      "file": "wrong-signer.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "names alice's key, signed by bob"
+    }
+  ]
+}

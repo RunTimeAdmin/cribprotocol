@@ -1,0 +1,8 @@
+# Keys never enter the repo. shortcut: ignore-based only, add a CI secret scan once others send pull requests.
+*.key
+keys/
+
+# Build output
+/crib
+/crib.exe
+/dist/

@@ -1,0 +1,90 @@
+package tlog
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// Every entry's document is published in the log folder next to entries.txt:
+//
+//	sidecars/<entry hex>.crib.json      a sidecar whose payload SHA-256 is the entry
+//	withdrawals/<entry hex>.crib.json   a withdrawal, likewise
+//
+// So the log is also where verifiers find sidecars, and an operator cannot log a hash while
+// keeping the sidecar back to publish later. tlog stores and finds the files; the caller checks
+// what is in them (see CosignInput.CheckEntries).
+type Kind string
+
+const (
+	KindSidecar    Kind = "sidecars"
+	KindWithdrawal Kind = "withdrawals"
+	maxDocBytes         = 16 << 20
+)
+
+func publishedPath(dir string, kind Kind, h Hash) string {
+	return filepath.Join(dir, string(kind), hex.EncodeToString(h[:])+".crib.json")
+}
+
+// WritePublished stores data as the document for entry h. If the same bytes are already
+// there it does nothing; different bytes for the same entry are refused.
+func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
+	if kind != KindSidecar && kind != KindWithdrawal {
+		return fmt.Errorf("unknown document kind %q", kind)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, string(kind)), 0o755); err != nil {
+		return err
+	}
+	if err := refuseSymlink(filepath.Join(dir, string(kind))); err != nil {
+		return err
+	}
+	path := publishedPath(dir, kind, h)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		old, rerr := readLimited(path, maxDocBytes)
+		if rerr == nil && bytes.Equal(old, data) {
+			return nil
+		}
+		return fmt.Errorf("%s/%s already holds a different file", kind, filepath.Base(path))
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// ReadPublished returns the document published for entry h and its kind. Exactly one of the
+// two folders must hold it.
+func ReadPublished(dir string, h Hash) (Kind, []byte, error) {
+	var found []Kind
+	for _, kind := range []Kind{KindSidecar, KindWithdrawal} {
+		path := publishedPath(dir, kind, h)
+		if _, err := os.Lstat(path); err == nil {
+			if err := refuseSymlink(filepath.Join(dir, string(kind))); err != nil {
+				return "", nil, err
+			}
+			if err := refuseSymlink(path); err != nil {
+				return "", nil, err
+			}
+			found = append(found, kind)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", nil, err
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", nil, fmt.Errorf("entry %x has no published sidecar or withdrawal", h)
+	case 2:
+		return "", nil, fmt.Errorf("entry %x is published as both a sidecar and a withdrawal", h)
+	}
+	data, err := readLimited(publishedPath(dir, found[0], h), maxDocBytes)
+	return found[0], data, err
+}

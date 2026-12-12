@@ -1,0 +1,299 @@
+{
+  "about": "Crib v0.1 sidecar test vectors. Each file is exact bytes. Test keys are derived as Ed25519 seed = SHA-256(\"crib test vector key \" + name); anyone can derive them, so never trust them.",
+  "keys": [
+    "alice ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+    "bob ed25519:314638fd8e80fb7ce6cd35dbc0f3587887d771d6b19b209d9f4d9e051014a6b4"
+  ],
+  "vectors": [
+    {
+      "file": "good-minimal.crib.json",
+      "valid": true,
+      "signature_valid": true,
+      "attester": "ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+      "payload_sha256": "fa694434c3753507e9a50574dcdc542292561e648f5f8e2543c30f5a50d2cdfb",
+      "tests": "one subject, no checks"
+    },
+    {
+      "file": "good-full.crib.json",
+      "valid": true,
+      "signature_valid": true,
+      "attester": "ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+      "payload_sha256": "c4a49ae506343c45517e5d3a999687ccc39d1e1940d811b78eced8d965d03511",
+      "tests": "two subjects, archive with manifest digest, checks, name hint and note"
+    },
+    {
+      "file": "good-compact.crib.json",
+      "valid": true,
+      "signature_valid": true,
+      "attester": "ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+      "payload_sha256": "c4a49ae506343c45517e5d3a999687ccc39d1e1940d811b78eced8d965d03511",
+      "tests": "same claim as good-full with the envelope JSON on one line: same payload_sha256"
+    },
+    {
+      "file": "good-no-keyid.crib.json",
+      "valid": true,
+      "signature_valid": true,
+      "attester": "ed25519:f6777aaf962e31c7b3873085cc5f7cab2bfdc62cb897584eeb3e69e26a1f4d4b",
+      "payload_sha256": "c4a49ae506343c45517e5d3a999687ccc39d1e1940d811b78eced8d965d03511",
+      "tests": "keyid is optional"
+    },
+    {
+      "file": "subject-traversal.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name with a .. segment"
+    },
+    {
+      "file": "subject-absolute.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name starting with /"
+    },
+    {
+      "file": "subject-backslash.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name with a backslash"
+    },
+    {
+      "file": "subject-drive.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name with a drive letter"
+    },
+    {
+      "file": "subject-reserved.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name that is a Windows device"
+    },
+    {
+      "file": "subject-trailing-dot.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject segment ending in a dot"
+    },
+    {
+      "file": "subject-replacement-char.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name with U+FFFD"
+    },
+    {
+      "file": "subject-bidi.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name with U+202E"
+    },
+    {
+      "file": "subject-case-duplicate.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "two subjects whose names differ only by case"
+    },
+    {
+      "file": "subject-reserved-superscript.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "subject name that is a Windows device spelled with a superscript digit"
+    },
+    {
+      "file": "attester-key-small-order.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "attester key is the identity point; signature R=identity, S=0 verifies for any message"
+    },
+    {
+      "file": "subject-duplicate.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "two subjects with the same name"
+    },
+    {
+      "file": "subject-none.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "empty subject list"
+    },
+    {
+      "file": "digest-uppercase.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "sha256 in uppercase hex"
+    },
+    {
+      "file": "digest-short.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "sha256 of 63 hex digits"
+    },
+    {
+      "file": "digest-second-algorithm.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "a second digest algorithm next to sha256"
+    },
+    {
+      "file": "attester-key-uppercase.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "attester key in uppercase hex (the signature itself is good)"
+    },
+    {
+      "file": "attested-at-offset.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "attested_at with +00:00 instead of Z"
+    },
+    {
+      "file": "wrong-statement-type.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "_type is not in-toto Statement v1"
+    },
+    {
+      "file": "wrong-predicate-type.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "predicateType is not Crib v0.1"
+    },
+    {
+      "file": "check-result-uppercase.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "check result PASS instead of pass"
+    },
+    {
+      "file": "check-duplicate-type.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "the same check type twice"
+    },
+    {
+      "file": "check-bad-type.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "check type with a capital letter"
+    },
+    {
+      "file": "statement-unknown-key.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "a key v0.1 does not define, inside the predicate"
+    },
+    {
+      "file": "statement-duplicate-key.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "_type appears twice"
+    },
+    {
+      "file": "statement-case-variant-key.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "a key that differs from a known key only by case"
+    },
+    {
+      "file": "statement-long-s-key.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "a key that case-folds to a known key (U+017F)"
+    },
+    {
+      "file": "statement-trailing-data.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "JSON after the statement"
+    },
+    {
+      "file": "statement-invalid-utf8.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "invalid UTF-8 in the note"
+    },
+    {
+      "file": "statement-too-deep.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "nesting deeper than 32"
+    },
+    {
+      "file": "sig-flipped.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "one bit of the signature flipped"
+    },
+    {
+      "file": "payload-swapped.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "good-minimal's payload under good-full's signature"
+    },
+    {
+      "file": "wrong-signer.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "statement names alice, bob signed it"
+    },
+    {
+      "file": "keyid-mismatch.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "keyid names bob, statement and signature are alice's"
+    },
+    {
+      "file": "two-signatures.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "the same signature twice"
+    },
+    {
+      "file": "no-signatures.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "empty signature list"
+    },
+    {
+      "file": "payload-type-json.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "payloadType application/json, signed as such"
+    },
+    {
+      "file": "base64-line-break.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "a line break inside the payload base64"
+    },
+    {
+      "file": "base64-noncanonical-sig.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "signature base64 with nonzero padding bits (decodes to the same bytes in lenient decoders)"
+    },
+    {
+      "file": "base64-url-alphabet.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "signature in base64url instead of standard base64"
+    },
+    {
+      "file": "envelope-unknown-key.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "a top-level key DSSE does not define"
+    },
+    {
+      "file": "envelope-duplicate-payload.crib.json",
+      "valid": false,
+      "signature_valid": false,
+      "tests": "payload key twice, the second one is good-minimal's (lenient parsers read the last)"
+    },
+    {
+      "file": "envelope-trailing-data.crib.json",
+      "valid": false,
+      "signature_valid": true,
+      "tests": "JSON after the envelope"
+    }
+  ]
+}

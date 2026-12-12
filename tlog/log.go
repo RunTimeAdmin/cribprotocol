@@ -1,0 +1,257 @@
+package tlog
+
+import (
+	"crypto/ed25519"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// A log is a plain folder, meant to be a git repo that peers mirror:
+//
+//	entries.txt          one entry per line: 64 lowercase hex, the SHA-256 of a sidecar's DSSE payload
+//	checkpoints/<size>   the signed checkpoint for the first <size> entries, plus any witness cosignatures
+//
+// Entries are payload hashes, not sidecar file hashes: JSON whitespace lets one signed claim be
+// saved as many different files, but the signed payload bytes are fixed.
+
+const (
+	entriesFile    = "entries.txt"
+	checkpointsDir = "checkpoints"
+	maxEntries     = 1 << 20
+)
+
+// Init creates an empty log in dir with a signed size-0 checkpoint. It refuses to touch a
+// folder that already holds a log.
+func Init(dir, origin string, priv ed25519.PrivateKey) (Checkpoint, error) {
+	if !ValidName(origin) {
+		return Checkpoint{}, errors.New("origin must be non-empty with no spaces, '+' or control characters")
+	}
+	if err := os.MkdirAll(filepath.Join(dir, checkpointsDir), 0o755); err != nil {
+		return Checkpoint{}, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, entriesFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return Checkpoint{}, fmt.Errorf("%s already holds a log or cannot be written: %w", dir, err)
+	}
+	if err := f.Close(); err != nil {
+		return Checkpoint{}, err
+	}
+	cp := Checkpoint{Origin: origin, Size: 0, Root: TreeHash(nil)}
+	return cp, writeNewCheckpoint(dir, cp, priv)
+}
+
+// Add appends entries not already in the log and signs a checkpoint for the new size.
+// Before appending it checks that the latest checkpoint is this key's and matches the entries.
+func Add(dir string, priv ed25519.PrivateKey, add []Hash) (added int, cp Checkpoint, err error) {
+	entries, err := ReadEntries(dir)
+	if err != nil {
+		return 0, cp, err
+	}
+	n, cp, err := Latest(dir)
+	if err != nil {
+		return 0, cp, err
+	}
+	if !n.SignedBy(cp.Origin, priv.Public().(ed25519.PublicKey)) {
+		return 0, cp, errors.New("the latest checkpoint is not signed by this key")
+	}
+	if cp.Size != uint64(len(entries)) || TreeHash(entries) != cp.Root {
+		return 0, cp, errors.New("entries.txt does not match the latest checkpoint; refusing to append")
+	}
+	seen := make(map[Hash]bool, len(entries))
+	for _, e := range entries {
+		seen[e] = true
+	}
+	for _, h := range add {
+		if !seen[h] {
+			seen[h] = true
+			entries = append(entries, h)
+			added++
+		}
+	}
+	if added == 0 {
+		return 0, cp, nil
+	}
+	if len(entries) > maxEntries {
+		return 0, cp, fmt.Errorf("log would exceed %d entries", maxEntries)
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		b.WriteString(hex.EncodeToString(e[:]))
+		b.WriteByte('\n')
+	}
+	cp = Checkpoint{Origin: cp.Origin, Size: uint64(len(entries)), Root: TreeHash(entries)}
+	// Check before replacing entries.txt: a stray checkpoint file at the new size would
+	// otherwise leave entries that no checkpoint covers, and every later add would refuse.
+	if _, err := os.Lstat(checkpointPath(dir, cp.Size)); !errors.Is(err, fs.ErrNotExist) {
+		return 0, cp, fmt.Errorf("checkpoints/%d already exists; refusing to append", cp.Size)
+	}
+	if err := writeAtomic(filepath.Join(dir, entriesFile), []byte(b.String())); err != nil {
+		return 0, cp, err
+	}
+	return added, cp, writeNewCheckpoint(dir, cp, priv)
+}
+
+func writeNewCheckpoint(dir string, cp Checkpoint, priv ed25519.PrivateKey) error {
+	n := &Note{Text: cp.Body()}
+	n.Sigs = append(n.Sigs, SignNote(cp.Origin, priv, n.Text))
+	path := checkpointPath(dir, cp.Size)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return fmt.Errorf("checkpoint for size %d: %w", cp.Size, err)
+	}
+	if _, err := f.Write(n.Bytes()); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func checkpointPath(dir string, size uint64) string {
+	return filepath.Join(dir, checkpointsDir, strconv.FormatUint(size, 10))
+}
+
+// ReadEntries reads entries.txt strictly: every line 64 lowercase hex, newline-terminated.
+func ReadEntries(dir string) ([]Hash, error) {
+	if err := refuseSymlink(filepath.Join(dir, entriesFile)); err != nil {
+		return nil, err
+	}
+	data, err := readLimited(filepath.Join(dir, entriesFile), maxEntries*65)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+	if data[len(data)-1] != '\n' {
+		return nil, errors.New("entries.txt does not end with a newline")
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	out := make([]Hash, len(lines))
+	seen := make(map[Hash]struct{}, len(lines))
+	for i, l := range lines {
+		b, err := hex.DecodeString(l)
+		if err != nil || len(b) != 32 || hex.EncodeToString(b) != l {
+			return nil, fmt.Errorf("entries.txt line %d is not 64 lowercase hex", i+1)
+		}
+		copy(out[i][:], b)
+		// Entries are unique: a repeated one would make every reader re-read its document.
+		if _, dup := seen[out[i]]; dup {
+			return nil, fmt.Errorf("entries.txt line %d repeats an earlier entry", i+1)
+		}
+		seen[out[i]] = struct{}{}
+	}
+	return out, nil
+}
+
+// Sizes lists the checkpoint sizes present, ascending. Any other file in checkpoints/ is an error.
+func Sizes(dir string) ([]uint64, error) {
+	if err := refuseSymlink(filepath.Join(dir, checkpointsDir)); err != nil {
+		return nil, err
+	}
+	des, err := os.ReadDir(filepath.Join(dir, checkpointsDir))
+	if err != nil {
+		return nil, err
+	}
+	var sizes []uint64
+	for _, de := range des {
+		s, err := strconv.ParseUint(de.Name(), 10, 64)
+		if err != nil || strconv.FormatUint(s, 10) != de.Name() || !de.Type().IsRegular() {
+			return nil, fmt.Errorf("unexpected entry %q in checkpoints/", de.Name())
+		}
+		sizes = append(sizes, s)
+	}
+	if len(sizes) == 0 {
+		return nil, errors.New("log has no checkpoints")
+	}
+	sort.Slice(sizes, func(i, j int) bool { return sizes[i] < sizes[j] })
+	return sizes, nil
+}
+
+// ReadCheckpoint parses checkpoints/<size> and checks its body names that size.
+func ReadCheckpoint(dir string, size uint64) (*Note, Checkpoint, error) {
+	data, err := readLimited(checkpointPath(dir, size), maxNoteBytes)
+	if err != nil {
+		return nil, Checkpoint{}, err
+	}
+	n, err := ParseNote(data)
+	if err != nil {
+		return nil, Checkpoint{}, fmt.Errorf("checkpoint %d: %w", size, err)
+	}
+	cp, err := ParseBody(n.Text)
+	if err != nil {
+		return nil, Checkpoint{}, fmt.Errorf("checkpoint %d: %w", size, err)
+	}
+	if cp.Size != size {
+		return nil, Checkpoint{}, fmt.Errorf("checkpoints/%d holds a checkpoint for size %d", size, cp.Size)
+	}
+	return n, cp, nil
+}
+
+// Latest returns the checkpoint with the largest size.
+func Latest(dir string) (*Note, Checkpoint, error) {
+	sizes, err := Sizes(dir)
+	if err != nil {
+		return nil, Checkpoint{}, err
+	}
+	return ReadCheckpoint(dir, sizes[len(sizes)-1])
+}
+
+func readLimited(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, fmt.Errorf("%s is larger than %d bytes", path, max)
+	}
+	return data, nil
+}
+
+// writeAtomic replaces path with data via a temp file in the same folder, so a crash never
+// leaves half a file. os.Rename replaces the target on Windows too.
+func writeAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// refuseSymlink stops a pulled log repo from pointing the log's files somewhere else.
+func refuseSymlink(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&fs.ModeSymlink != 0 || fi.Mode()&fs.ModeIrregular != 0 {
+		return fmt.Errorf("%s is a link; refusing it", filepath.Base(path))
+	}
+	return nil
+}

@@ -1,0 +1,69 @@
+# Crib Protocol
+
+Signed attestations for content-addressed archives. An attester signs a small sidecar that says which files they checked, what they checked, and when. Anyone can verify it offline and decide whose word to count.
+
+Status: draft v0.1. The format may still change. Do not rely on it for anything that matters yet.
+
+## What it does
+
+- **Sidecars.** A sidecar is a DSSE envelope (Ed25519) carrying an in-toto Statement: the SHA-256 of every file the attester checked, and the checks they ran, each reported as pass, fail or skipped.
+- **Your policy decides.** You list the attester keys you trust and how many must agree. Nobody else ranks or approves attesters.
+- **A witness log gives times.** Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962). Witnesses cosign it, which bounds when a sidecar existed. A witness log is agreement among the people who run and watch it, not global consensus.
+- **Withdrawals.** An attester can take back a sidecar, or everything a lost key signed, with a signed withdrawal in the log.
+
+The rules are in [docs/SPEC.md](docs/SPEC.md). The reasons behind them are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/decision-discovery-withdrawal.md](docs/decision-discovery-withdrawal.md).
+
+## Build and test
+
+Go 1.27.5 or later.
+
+```
+go build ./cmd/crib
+go test ./...
+```
+
+`testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it. `scripts/xverify.py` checks the signature answers with an implementation that shares no code with `crib`:
+
+```
+python -I scripts/xverify.py --vectors testdata/vectors/sidecars.json
+python -I scripts/xverify.py --vectors testdata/vectors/withdrawals.json
+```
+
+`scripts/e2e.ps1` runs the CLI end to end with real key files in a temporary folder.
+
+## Using crib
+
+```
+crib keygen --out <file>
+crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
+            [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
+crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder>] [<sidecar>...]
+crib withdraw --key <file> --out <file> [--reason <text>] (--all | <sidecar>...)
+
+crib log init   --dir <log folder> --origin <name> --key <file>
+crib log add    --dir <log folder> --key <file> <sidecar or withdrawal>...
+crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
+                    --name <witness name> --key <file> --state <file>
+```
+
+A policy file, one directive per line:
+
+```
+ed25519:<64 hex> alice
+ed25519:<64 hex> bob
+threshold 2
+require-check license.read
+log cribprotocol.com/log/test ed25519:<64 hex>
+witness witness-b ed25519:<64 hex>
+log-fresh 1 24h
+require-log
+```
+
+`verify` exits 0 when the policy is met, 1 when it is not, and 2 on bad input.
+
+## Licence
+
+Copyright 2026 Crib Protocol contributors.
+
+- Code, scripts and test vectors: [Apache License 2.0](LICENSE).
+- The specification and other documents in `docs/`: [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). See [docs/LICENSE](docs/LICENSE).

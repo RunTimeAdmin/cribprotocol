@@ -1,0 +1,136 @@
+package tlog
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Witness is a cosigner the consumer trusts.
+type Witness struct {
+	Name string
+	Key  ed25519.PublicKey
+}
+
+// Inclusion says where an entry sits in a verified log.
+type Inclusion struct {
+	Logged    bool      // the entry is covered by a checkpoint signed by the log key
+	Index     int       // position in the log, from 0
+	Witnessed bool      // some covering checkpoint carries a cosignature from a trusted witness
+	By        string    // the witness with the earliest such cosignature
+	At        time.Time // that cosignature's time: the entry existed no later than this
+	Size      uint64    // the size of the checkpoint that cosignature is on
+}
+
+// View is a log folder whose checkpoints have all been checked against the log key and the entries.
+type View struct {
+	Origin  string
+	Size    uint64 // latest checkpoint size
+	Entries []Hash // every entry, all covered by checked checkpoints
+	// Latest holds, for each trusted witness that cosigned the latest checkpoint, its
+	// cosignature time. It is how a verifier judges whether its copy of the log is current.
+	Latest map[string]time.Time
+	index  map[Hash]int
+	cps    []witnessedCheckpoint
+}
+
+type witnessedCheckpoint struct {
+	size uint64
+	by   string
+	at   uint64
+	ok   bool
+}
+
+// OpenView verifies every checkpoint in dir: signed by logKey under origin, and its root equal
+// to the tree hash of that many entries. Any failure is an error, not a partial view.
+func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness) (*View, error) {
+	entries, err := ReadEntries(dir)
+	if err != nil {
+		return nil, err
+	}
+	sizes, err := Sizes(dir)
+	if err != nil {
+		return nil, err
+	}
+	v := &View{Origin: origin, index: make(map[Hash]int, len(entries))}
+	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
+	for _, size := range sizes {
+		n, cp, err := ReadCheckpoint(dir, size)
+		if err != nil {
+			return nil, err
+		}
+		if cp.Origin != origin {
+			return nil, fmt.Errorf("checkpoint %d has origin %q, your policy names %q", size, cp.Origin, origin)
+		}
+		if !n.SignedBy(origin, logKey) {
+			return nil, fmt.Errorf("checkpoint %d is not signed by the log key in your policy", size)
+		}
+		if size > uint64(len(entries)) {
+			return nil, fmt.Errorf("checkpoint %d is beyond the end of entries.txt", size)
+		}
+		for tree.size < size {
+			tree.add(entries[tree.size])
+		}
+		if tree.root() != cp.Root {
+			return nil, fmt.Errorf("checkpoint %d does not match entries.txt", size)
+		}
+		wc := witnessedCheckpoint{size: size}
+		v.Latest = map[string]time.Time{} // sizes ascend: the last pass is the latest checkpoint
+		for _, w := range witnesses {
+			t, ok := n.CosignedBy(w.Name, w.Key)
+			if !ok {
+				continue
+			}
+			if !wc.ok || t < wc.at {
+				wc = witnessedCheckpoint{size: size, by: w.Name, at: t, ok: true}
+			}
+			if at := time.Unix(int64(t), 0).UTC(); at.After(v.Latest[w.Name]) {
+				v.Latest[w.Name] = at
+			}
+		}
+		v.cps = append(v.cps, wc)
+		v.Size = size
+	}
+	if v.Size != uint64(len(entries)) {
+		return nil, errors.New("entries.txt has entries no checkpoint covers")
+	}
+	v.Entries = entries
+	for i, e := range entries {
+		if _, dup := v.index[e]; !dup {
+			v.index[e] = i
+		}
+	}
+	return v, nil
+}
+
+// Lookup reports whether entry is in the log and the earliest trusted cosignature covering it.
+func (v *View) Lookup(entry Hash) Inclusion {
+	i, ok := v.index[entry]
+	if !ok {
+		return Inclusion{}
+	}
+	inc := Inclusion{Logged: true, Index: i}
+	for _, c := range v.cps {
+		if c.ok && c.size > uint64(i) && (!inc.Witnessed || time.Unix(int64(c.at), 0).Before(inc.At)) {
+			inc.Witnessed, inc.By, inc.At, inc.Size = true, c.by, time.Unix(int64(c.at), 0).UTC(), c.size
+		}
+	}
+	return inc
+}
+
+// maxClockSkew is how far in the future a witness's cosignature time may be and still count
+// as recent. Further than that, the witness's clock is wrong and the time proves nothing.
+const maxClockSkew = 5 * time.Minute
+
+// FreshWitnesses counts the trusted witnesses whose cosignature on the latest checkpoint is no
+// older than maxAge at now.
+func (v *View) FreshWitnesses(now time.Time, maxAge time.Duration) int {
+	n := 0
+	for _, at := range v.Latest {
+		if !at.Before(now.Add(-maxAge)) && !at.After(now.Add(maxClockSkew)) {
+			n++
+		}
+	}
+	return n
+}
