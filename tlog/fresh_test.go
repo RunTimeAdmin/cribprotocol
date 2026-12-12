@@ -37,7 +37,7 @@ func TestRefreshKeepsEarliestCosignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inc := v.Lookup(entry("a")); !inc.Witnessed || inc.At.Unix() != 1000 {
+	if inc := v.Lookup(entry("a"), testNow); !inc.Witnessed || inc.At.Unix() != 1000 {
 		t.Fatalf("time bound after refreshes: %+v, want the first cosignature at 1000", inc)
 	}
 	if got := v.Latest["witness-b"].Unix(); got != 5000 {
@@ -83,7 +83,7 @@ func TestRefreshThenGrowth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, c := v.Lookup(entry("a")), v.Lookup(entry("c")); a.At.Unix() != 1000 || c.At.Unix() != 6000 {
+	if a, c := v.Lookup(entry("a"), testNow), v.Lookup(entry("c"), testNow); a.At.Unix() != 1000 || c.At.Unix() != 6000 {
 		t.Fatalf("bounds a=%v c=%v, want 1000 and 6000", a.At.Unix(), c.At.Unix())
 	}
 	if got := v.Latest["witness-b"].Unix(); got != 6000 {
@@ -138,7 +138,7 @@ func TestDecoyLineReplacedByFirstCosignature(t *testing.T) {
 		t.Fatalf("cosign over a decoy: refreshed=%v err=%v", refreshed, err)
 	}
 	v, err := OpenView(l.dir, origin, pubOf(l.op), []Witness{{Name: "witness-b", Key: pubOf(l.witness)}})
-	if err != nil || v.Lookup(entry("a")).At.Unix() != 1000 {
+	if err != nil || v.Lookup(entry("a"), testNow).At.Unix() != 1000 {
 		t.Fatalf("first cosignature not placed over the decoy: %v", err)
 	}
 }

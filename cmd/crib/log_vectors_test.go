@@ -35,6 +35,9 @@ const (
 	tW2cp6 = 1765500200
 	tW1cp6 = 1765500300
 	tW1ref = 1765510000 // w1's refresh cosignature on checkpoint 6, in fresh/6
+	// lvVerifyNow is the reader's clock for every entry's time bound: cosignatures more than 5
+	// minutes after it are ignored.
+	lvVerifyNow = 1765600000
 )
 
 func lvKey(name string) ed25519.PrivateKey {
@@ -90,6 +93,7 @@ type lvIndex struct {
 	Keys      map[string]string `json:"keys"`
 	Manifest  string            `json:"manifest"`
 	Unlogged  string            `json:"unlogged"`
+	Now       int64             `json:"now"`
 	Cases     []lvCase          `json:"cases"`
 }
 
@@ -283,6 +287,25 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		}
 		return (&tlog.Note{Text: cp.Body(), Sigs: []tlog.SigLine{sig}}).Bytes()
 	}
+	// cosignedAlso adds a w2 cosignature at time at; cosignedOnly keeps only the log's signature
+	// and a w2 cosignature at time at.
+	cosign := func(cp []byte, at uint64, keep int) []byte {
+		n, err := tlog.ParseNote(cp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := tlog.Cosign("w2", lvKey("w2"), n.Text, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keep >= 0 {
+			n.Sigs = n.Sigs[:keep]
+		}
+		n.Sigs = append(n.Sigs, sig)
+		return n.Bytes()
+	}
+	cosignedAlso := func(cp []byte, at uint64) []byte { return cosign(cp, at, -1) }
+	cosignedOnly := func(cp []byte, at uint64) []byte { return cosign(cp, at, 1) }
 	var all []tlog.Hash
 	for _, l := range lines {
 		b, _ := hex.DecodeString(l)
@@ -301,6 +324,15 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		valid("no-fresh", "without fresh/, freshness comes from cosignatures on the latest checkpoint",
 			with(map[string][]byte{"fresh/6": nil}), map[string]int64{"w1": tW1cp6, "w2": tW2cp6},
 			[]lvFreshCheck{{Now: tW1ref + 60, MaxAgeSeconds: 3600, FreshWitnesses: 0}}, nil),
+		{Dir: "future-cosignature", Tests: "cosignatures more than 5 minutes after the reader's clock set no time bound, " +
+			"including one at 2^63, which a 64-bit signed reader would wrap to a date before 1970",
+			LogValid: true, Entries: append(slices.Clone(entries[:3]), lvEntry{h("c1"), "sidecar", nil}, lvEntry{h("wC"), "withdrawal", nil}, lvEntry{h("c2"), "sidecar", nil}),
+			Latest: map[string]int64{"w1": tW1ref, "w2": lvVerifyNow + 3600}, Withdrawn: withdrawn,
+			FreshChecks: []lvFreshCheck{{Now: lvVerifyNow, MaxAgeSeconds: 7 * 86400, FreshWitnesses: 1}},
+			files: with(map[string][]byte{
+				"checkpoints/3": cosignedAlso(good["checkpoints/3"], 1<<63),
+				"checkpoints/6": cosignedOnly(good["checkpoints/6"], lvVerifyNow+3600),
+			})},
 		valid("old-fresh-ignored", "fresh/ files for older checkpoints are ignored, even unreadable ones",
 			with(map[string][]byte{"fresh/3": []byte("not a note\n")}), map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
 
@@ -354,7 +386,8 @@ func TestLogFolderVectors(t *testing.T) {
 	idx := lvIndex{
 		About: "Crib v0.1 log-folder vectors (sections 7 and 8). Each case is a log folder as a reader finds it, read with " +
 			"the origin, log key and trusted witnesses here (w3 also cosigns but is not trusted). Policy checks evaluate " +
-			"the log's published sidecars plus unlogged.crib.json against manifest.json. Keys are derived as Ed25519 seed = " +
+			"the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at is as seen by a " +
+			"reader whose clock reads now. Keys are derived as Ed25519 seed = " +
 			"SHA-256(\"crib test vector key log folder \" + name); anyone can derive them, so never trust them.",
 		Origin:    logVecOrigin,
 		LogKey:    lvPub("log"),
@@ -362,6 +395,7 @@ func TestLogFolderVectors(t *testing.T) {
 		Keys:      map[string]string{},
 		Manifest:  "manifest.json",
 		Unlogged:  "unlogged.crib.json",
+		Now:       lvVerifyNow,
 		Cases:     cases,
 	}
 	for _, n := range []string{"alice", "bob", "carol", "dave"} {
@@ -422,7 +456,7 @@ func TestLogFolderVectors(t *testing.T) {
 		}
 		for i, e := range c.Entries {
 			raw, _ := hex.DecodeString(e.Entry)
-			inc := v.Lookup(tlog.Hash(raw))
+			inc := v.Lookup(tlog.Hash(raw), time.Unix(lvVerifyNow, 0))
 			if !inc.Logged || inc.Index != i || inc.Witnessed != (e.WitnessedAt != nil) || (inc.Witnessed && inc.At.Unix() != *e.WitnessedAt) {
 				t.Errorf("%s: entry %d: crib says %+v", c.Dir, i, inc)
 			}

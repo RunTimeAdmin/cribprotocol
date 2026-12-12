@@ -258,7 +258,9 @@ func verify(args []string, stdout io.Writer) (int, error) {
 			fmt.Fprintf(stdout, "%s\n\n", msg)
 		}
 		facts = book.facts
-		logLine = func(r attest.SidecarReport) string { return describeInclusion(view, view.Lookup(r.PayloadHash)) }
+		logLine = func(r attest.SidecarReport) string {
+			return describeInclusion(view, view.Lookup(r.PayloadHash, time.Now()))
+		}
 		if fs.NArg() == 0 {
 			var skipped int
 			if sidecars, skipped, err = book.forArchive(*logDir, pol, m); err != nil {

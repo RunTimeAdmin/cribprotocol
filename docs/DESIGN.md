@@ -3,6 +3,15 @@
 **Status:** design rationale, written 2026-12-11 before the prototype. The rules that were built are in [SPEC.md](SPEC.md); where the two differ, the spec is current.
 **URL:** https://cribprotocol.com
 
+**Where the build went another way:**
+
+- The log publishes every sidecar and withdrawal it lists, in `sidecars/` and `withdrawals/`, not only their hashes. Verifiers can find sidecars there (SPEC 7.1, 7.4).
+- `crib verify` does not recompute `manifest_digest`. It compares the subjects with the manifest's file list (SPEC 4).
+- A key-wide withdrawal (`all_by_key`) withdraws everything that key signed, before or after it (SPEC 8). Rotating a key names the successor in advance (SPEC 8.1).
+- Witness refreshes go to `fresh/` and count only for freshness. The time bound is the earliest trusted cosignature, and cosignatures more than 5 minutes ahead of the reader's clock are ignored (SPEC 7.2, 7.3).
+- Discovery, the withdrawal format and key custody are decided and built: see [decision-discovery-withdrawal.md](decision-discovery-withdrawal.md), SPEC 7.4 and 8, and encrypted key files or ssh-agent for custody.
+- The CLI differs from the weekend sketch. `crib help` lists it.
+
 ## Objective
 
 Let anyone sign a small, separate statement that says "I checked this archived artifact, here is exactly what I checked, and here is when", so that others can verify it offline and decide for themselves whose word counts.
@@ -38,7 +47,7 @@ The project is two days old and moving fast (an "HN polish" commit landed on day
 - No trust scores or rankings. Crib reports who checked what; ranking is someone else's decision.
 - No changes to OpenFace storage, torrents, mirrors or manifests.
 - No new cryptography. Ed25519 only, no algorithm negotiation in v0.
-- Key custody and recovery (deferred on purpose; its own pass later).
+- Key recovery. (Custody was deferred here; it has since been built.)
 
 ## Scenarios
 
@@ -107,7 +116,7 @@ The signature covers DSSE's pre-authentication encoding of `payloadType` and `pa
 Rules that matter:
 
 - **Subjects are files.** One entry per file with its SHA-256. That is what in-toto tools expect, and it works for anything, torrent or not. For OpenFace the list comes from `manifest.files[]`.
-- **`archive` is context, not the binding.** The binding is the subject digests. `infohash_v2` and `manifest_digest` let OpenFace users look the archive up, and the Go verifier can check `manifest_digest` with OpenFace's own `CanonicalDigest()`.
+- **`archive` is context, not the binding.** The binding is the subject digests. `infohash_v2` and `manifest_digest` let OpenFace users look the archive up. (Built: v0.1 does not recompute `manifest_digest`; that needs OpenFace's own canonicalisation.)
 - **The signing key must equal `predicate.attester.key`.** `keyid` in the envelope is a hint and is never trusted on its own.
 - **`attested_at` is signed.** It is still only the attester's claim. The log provides the independent "no later than".
 - **`result` is `pass`, `fail` or `skipped`.** An honest `fail` ("I checked, it has pickle files") is a useful attestation.
@@ -126,7 +135,7 @@ A small fixed set, plus `note` for anything else. Unknown types are shown, never
 | `code.reviewed` | A person read the repo's `.py` files |
 | `weights.loaded` | Loaded the weights with a named library and ran a smoke test |
 
-### CLI (weekend scope)
+### CLI (weekend scope; the built CLI differs, see `crib help`)
 
 ```
 crib keygen  --out alice.key                          # Ed25519, prints public key
@@ -149,7 +158,7 @@ Plain text, one key per line with an optional label, plus `threshold N` and opti
 - **Witness:** pins the operator key and origin, and keeps a state file of the last size and root it cosigned. Each run it re-reads the whole entry list, refuses a log that shrank or whose earlier entries changed, then cosigns the latest checkpoint.
 - **Verify:** `crib verify --log` checks every checkpoint against the policy's log key and the entries. For each sidecar it prints the entry number and the earliest cosignature from a witness listed in the policy, which bounds when the sidecar existed.
 - **Later:** C2SP `tlog-tiles` and consistency proofs (the `tlog-witness` protocol) instead of re-reading every entry, once the log outgrows a git repo.
-- The log stores hashes only. Sidecars are published by their attesters.
+- The log was to store hashes only, with sidecars published by their attesters. Built instead: the log publishes each sidecar and withdrawal it lists (SPEC 7.1, 7.4).
 
 ## Dependencies
 
@@ -165,7 +174,7 @@ Plain text, one key per line with an optional label, plus `threshold N` and opti
 - Attestation replayed onto another artifact: same.
 - Backdated attestation: `attested_at` is attester-controlled. The log's witnessed checkpoints give the independent bound.
 - Log operator rewrites history: witnesses hold the last cosigned checkpoint and refuse a non-extension.
-- Attester key stolen: the attester logs a key withdrawal. Sidecars logged before that point keep counting; later ones do not. Offline verifiers without the log cannot see this.
+- Attester key stolen: the attester logs a key withdrawal. Built: it withdraws everything the key signed, before or after, so the attester re-signs with a new key (SPEC 8, 8.1). Offline verifiers without the log cannot see this.
 - Sybil attesters: not solved by the format, by design. The consumer's policy picks keys. This is the same lesson as ERC-8004 reputation, where raw counts ran far ahead of live, honest agents.
 
 **Attack surface: `crib verify` parses untrusted input** (sidecars, manifests, log data, file trees)
@@ -193,11 +202,11 @@ Crib never stores or redistributes weights. `license.read` records a person's re
 
 ### Discovery: where does Carol find the sidecars?
 - Not covered in the concept note. Options: attesters' own git repos plus a mirrorable index file (same pattern as OpenFace's JSONL catalog); or the log entry carries a URL hint alongside the hash.
-- Next step: decide in phase 2. The weekend passes sidecar paths by hand.
+- Decided in phase 2: sidecars are published in the witness log, and a verifier finds them there (SPEC 7.4, [decision-discovery-withdrawal.md](decision-discovery-withdrawal.md)).
 
 ### Revocation format
 - Withdrawal = a signed statement with predicate type `.../withdrawal/v0.1` naming the sidecar hash and a reason, logged like any other.
-- Next step: build after the log works.
+- Built: its own payload type, naming sidecars or the whole key, plus `require-log` in the policy (SPEC 8).
 
 ### Who runs witnesses
 - The prototype runs a witness on a second machine. Later, an existing public witness network that cosigns C2SP checkpoints could count for Crib. Its current operators and onboarding need checking before relying on it.
