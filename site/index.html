@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crib Protocol: signed notes on what was checked</title>
+<meta name="description" content="An open format for signing what you checked in a model archive, verifying it offline, and counting only the attesters you trust. Draft v0.1, Apache-2.0.">
+<link rel="canonical" href="https://cribprotocol.com/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <a class="mark" href="./">Crib</a>
+  <nav aria-label="Site">
+    <a href="#how">How it works</a>
+    <a href="#limits">Limits</a>
+    <a href="spec.html">Spec</a>
+    <a href="https://github.com/RunTimeAdmin/cribprotocol">Source</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="lede">
+  <h1>Signed notes on what someone checked in a model archive, and when.</h1>
+  <p>An attester signs a small sidecar file that lists the files they looked at and the checks they ran. Anyone can verify it offline against the files on their own disk, and count only the attesters they trust.</p>
+  <p class="status">Draft v0.1. The format may still change.</p>
+</section>
+
+<section id="how">
+  <h2>What a sidecar holds</h2>
+  <dl class="facts">
+    <dt>Files</dt>
+    <dd>The SHA-256 of every file the attester checked. Verifying recomputes them from your disk, so one changed byte fails it.</dd>
+    <dt>Checks</dt>
+    <dd>What they did, each reported as pass, fail or skipped: hashes recomputed, licence read, pickle files scanned, code reviewed, weights loaded, and a few more.</dd>
+    <dt>Key</dt>
+    <dd>An Ed25519 key signs the whole statement. A display name can come along, marked unverified.</dd>
+    <dt>Time</dt>
+    <dd>The attester's own clock, which proves nothing alone. The witness log below puts a bound on it.</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>Whose word counts is up to you</h2>
+  <p>There is no registry of attesters and no score. Your policy file lists the keys you trust and how many of them must agree. A key counts once however many sidecars it signed, and an attester that reports a failed check is not vouching for the files.</p>
+<pre><code># policy.txt
+ed25519:3b1f…c09a alice
+ed25519:9e44…71d2 bob
+threshold 2
+require-check license.read</code></pre>
+</section>
+
+<section>
+  <h2>Times you can check</h2>
+  <p>Sidecars go into an append-only log, a Merkle tree of the kind Certificate Transparency uses, with checkpoints in the C2SP format. Witnesses you choose cosign its checkpoints. Once one of them has cosigned a checkpoint that includes a sidecar, the sidecar existed no later than that cosignature.</p>
+  <p>A witness refuses to sign a log that shrank or rewrote its history. The log also publishes every sidecar it holds, so an attester cannot log a pass and a fail in advance and show you only one.</p>
+</section>
+
+<section>
+  <h2>Taking it back</h2>
+  <p>An attester who got something wrong signs a withdrawal naming the sidecar, or every sidecar a lost key signed, and logs it. Only the key that signed a sidecar can withdraw it.</p>
+  <p>With <code>require-log</code> and <code>log-fresh</code> in your policy, you count only sidecars in the log, and you refuse a copy of the log too old to show recent withdrawals.</p>
+</section>
+
+<section id="limits">
+  <h2>What Crib does not do</h2>
+  <ul class="limits">
+    <li>A witness log is agreement among the people who run and watch it, not global consensus. It is as trustworthy as the witnesses you pick.</li>
+    <li>A sidecar records what its attester says they checked. How carefully they checked is between you and them.</li>
+    <li>A withdrawal reaches you within the freshness window your policy sets, not the moment it is signed.</li>
+    <li>It ranks nobody and approves nobody. There is no token and no blockchain.</li>
+    <li>The format is a draft and may change before version 1.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Try it</h2>
+  <p>You need Go 1.27.5 or later.</p>
+<pre><code>git clone https://github.com/RunTimeAdmin/cribprotocol
+cd cribprotocol
+go build ./cmd/crib
+./crib verify --policy policy.txt --dir model/ --manifest m.json model.crib.json</code></pre>
+  <p><code>verify</code> exits 0 when your policy is met, 1 when it is not, and 2 when the input is bad. It prints what each sidecar claims and why it did or did not count.</p>
+</section>
+
+<section id="spec">
+  <h2>Spec and test vectors</h2>
+  <ul class="files">
+    <li><a href="spec.html">Crib Protocol v0.1</a>, the draft specification.</li>
+    <li><a href="{{VECTORS_ZIP}}">Test vectors</a> ({{VECTORS_SIZE}}): 47 sidecars, 5 withdrawals and a witness-log checkpoint, each marked with whether a verifier must accept it. Many of the invalid ones carry good signatures, so a verifier that checks only signatures fails the set.<br>
+      <span class="hash">SHA-256 {{VECTORS_SHA256}}</span></li>
+    <li><a href="https://github.com/RunTimeAdmin/cribprotocol">Source on GitHub</a>: the <code>crib</code> tool in Go, and a separate Python checker that shares no code with it.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Public log</h2>
+  <p>There is no public Crib log yet. The logs so far are test logs.</p>
+</section>
+</main>
+
+<footer class="site">
+  <p>Code and test vectors under the Apache License 2.0. The specification under CC BY 4.0.</p>
+</footer>
+</body>
+</html>
