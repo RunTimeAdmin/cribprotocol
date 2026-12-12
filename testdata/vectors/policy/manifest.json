@@ -1,0 +1,16 @@
+{
+  "schema_version": "openface.manifest.v1",
+  "repo_id": "org/model",
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "infohash_v2": "",
+  "files": [
+    {
+      "path": "config.json",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "weights/model.safetensors",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ]
+}

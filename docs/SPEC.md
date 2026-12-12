@@ -231,8 +231,10 @@ A signed "this key hands over to that key" message is left out on purpose. It wo
 - Test keys are `Ed25519 seed = SHA-256("crib test vector key " || name)`. They are public by construction.
 
 - `testdata/vectors/withdrawals.json` indexes `testdata/vectors/withdrawals/`: 5 withdrawals in the same form. `good-named` withdraws the sidecar vector `good-full`.
+- `testdata/vectors/notes.json` indexes `testdata/vectors/notes/`: 20 checkpoint notes over three fixed entries (7.1). For each, `log_valid` says whether it is a v0.1 checkpoint for the given origin, signed by the log key, whose root is the tree hash of the first `size` entries, and `cosigned_at` gives the time of a valid cosignature by the witness, if there is one.
+- `testdata/vectors/policy.json` and `testdata/vectors/policy/`: 7 sidecars by six attesters over one manifest, and 33 policy files (section 5). For each policy, `policy_valid` says whether a verifier must accept it. For the 13 evaluation cases, `counted` names the attesters whose sidecars count against the manifest, with no folder and no log, and `met` says whether the policy is met.
 
-`scripts/xverify.py --vectors <index>` checks every `signature_valid` answer, for either index, with an implementation that shares no code with `crib`.
+`scripts/xverify.py --vectors <index>` checks every answer in any of these indexes, and the log vector, with an implementation that shares no code with `crib`.
 
 ## 10. Known limits
 

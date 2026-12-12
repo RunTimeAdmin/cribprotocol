@@ -1,0 +1,121 @@
+{
+  "about": "Crib v0.1 checkpoint note vectors (section 7.1). Each file is exact bytes, read against the origin, keys and entries here. Keys are derived like the log vector's; never trust them.",
+  "origin": "cribprotocol.com/log/test-vector",
+  "log_key": "ed25519:44c8c226d7f11159147259e591c99db60a6d7d60dbfb8877cdb3ca3814627133",
+  "witness": "witness-test-vector",
+  "witness_key": "ed25519:0b3af77dcb24476822f8d25dde040701992463b234e9944bd37275d03c085d13",
+  "entries": [
+    "23a5a0c7a2e71eab430ff414a5ef65905c5fde25780c512c502789dba0a9e196",
+    "4c82e6452d2498569bf4af507a85a35c9d9c669f4fd261b49ae39d2c8b989824",
+    "da6b2d0c4cf0a62550c5be2e6035d1fc302935dd5317ad7f88c40cad99377937"
+  ],
+  "vectors": [
+    {
+      "file": "good.note",
+      "log_valid": true,
+      "cosigned_at": 1765551845,
+      "tests": "all three entries, log signature and a witness cosignature"
+    },
+    {
+      "file": "good-prefix.note",
+      "log_valid": true,
+      "cosigned_at": 1765551845,
+      "tests": "a checkpoint for the first two entries"
+    },
+    {
+      "file": "good-empty.note",
+      "log_valid": true,
+      "tests": "size 0, root SHA-256 of the empty string, not cosigned"
+    },
+    {
+      "file": "good-cosignature-first.note",
+      "log_valid": true,
+      "cosigned_at": 1765551845,
+      "tests": "signature lines may come in any order"
+    },
+    {
+      "file": "good-unknown-signer.note",
+      "log_valid": true,
+      "cosigned_at": 1765551845,
+      "tests": "a line from an unknown key is ignored"
+    },
+    {
+      "file": "root-mismatch.note",
+      "log_valid": false,
+      "cosigned_at": 1765551845,
+      "tests": "signed and cosigned, but the root is of two entries while the size says three"
+    },
+    {
+      "file": "size-past-entries.note",
+      "log_valid": false,
+      "tests": "a checkpoint for more entries than the log has"
+    },
+    {
+      "file": "log-signature-flipped.note",
+      "log_valid": false,
+      "cosigned_at": 1765551845,
+      "tests": "one bit of the log signature changed; the cosignature is still good"
+    },
+    {
+      "file": "log-keyhash-wrong.note",
+      "log_valid": false,
+      "tests": "the key hash does not match the log key, so no line is the log's"
+    },
+    {
+      "file": "log-signed-under-other-name.note",
+      "log_valid": false,
+      "tests": "the log key signed, but under a key name other than the origin"
+    },
+    {
+      "file": "origin-other.note",
+      "log_valid": false,
+      "tests": "a checkpoint for another origin, signed by the log key under that origin"
+    },
+    {
+      "file": "extension-line.note",
+      "log_valid": false,
+      "cosigned_at": 1765551845,
+      "tests": "v0.1 allows no checkpoint extension lines"
+    },
+    {
+      "file": "size-leading-zero.note",
+      "log_valid": false,
+      "tests": "the size must be canonical decimal"
+    },
+    {
+      "file": "root-noncanonical.note",
+      "log_valid": false,
+      "tests": "the root's base64 has nonzero padding bits"
+    },
+    {
+      "file": "carriage-return.note",
+      "log_valid": false,
+      "tests": "a note must not contain a carriage return"
+    },
+    {
+      "file": "no-signatures.note",
+      "log_valid": false,
+      "tests": "text with no signature block"
+    },
+    {
+      "file": "hyphen-prefix.note",
+      "log_valid": false,
+      "tests": "a signature line must start with U+2014, not a hyphen"
+    },
+    {
+      "file": "invalid-utf8.note",
+      "log_valid": false,
+      "tests": "a note must be valid UTF-8"
+    },
+    {
+      "file": "cosignature-wrong-algorithm.note",
+      "log_valid": true,
+      "tests": "the witness signed as a plain signed-note key (0x01), not a cosignature (0x04)"
+    },
+    {
+      "file": "cosignature-time-changed.note",
+      "log_valid": true,
+      "tests": "the cosignature's time was changed after signing"
+    }
+  ]
+}
