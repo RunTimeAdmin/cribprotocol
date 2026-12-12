@@ -6,6 +6,7 @@
   --ink-soft: #57524a;
   --rule: #d6cfc0;
   --accent: #9c3d1a;
+  --card: #fffcf5;
   --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
   --sans: "Segoe UI", -apple-system, system-ui, Roboto, "Noto Sans", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
@@ -20,6 +21,7 @@
     --ink-soft: #a9a196;
     --rule: #3a352d;
     --accent: #e48a5f;
+    --card: #2a2620;
   }
 }
 
@@ -107,6 +109,22 @@ section:last-child { border-bottom: 0; }
 
 .lede { padding-top: 3.5rem; }
 .lede p { font-size: 1.1875rem; font-weight: 300; }
+/* The mascot: a sidecar tag tied to its archive. Colours come from the theme. */
+.crib-tag { display: block; width: 13rem; height: auto; float: right; margin: 0.25rem 0 1rem 1.5rem; }
+@media (max-width: 40rem) { .crib-tag { float: none; width: 11rem; margin: 0 0 1.25rem; } }
+.crib-tag .t-crate { fill: var(--paper-deep); stroke: var(--ink); stroke-width: 3; }
+.crib-tag .t-line { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.crib-tag .t-stencil { fill: var(--ink-soft); font: 700 15px/1 var(--mono); letter-spacing: 0.08em; }
+.crib-tag .t-stamp { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.crib-tag .t-ring { fill: var(--paper); stroke: var(--ink); stroke-width: 3; }
+.crib-tag .t-tag { fill: var(--card); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.crib-tag .t-accent { fill: var(--accent); }
+.crib-tag .t-hole { fill: var(--paper); }
+.crib-tag .t-eye { fill: var(--ink); }
+.crib-tag .t-tick { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.crib-tag .t-row { fill: none; stroke: var(--ink-soft); stroke-width: 4; stroke-linecap: round; }
+.crib-tag .t-seal { fill: none; stroke: var(--card); stroke-width: 2; }
+
 .lede .status { color: var(--ink-soft); font-size: 0.9375rem; font-weight: 400; }
 
 .facts { display: grid; grid-template-columns: 6rem 1fr; gap: 0.9rem 1.5rem; margin: 1.25rem 0 0; }

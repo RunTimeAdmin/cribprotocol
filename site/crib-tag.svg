@@ -1,0 +1,30 @@
+<svg class="crib-tag" viewBox="0 0 400 290" role="img" aria-labelledby="crib-tag-title" xmlns="http://www.w3.org/2000/svg">
+  <title id="crib-tag-title">The Crib mascot: a smiling luggage tag with three ticked checks and a seal, tied by a string to a wooden crate that carries three witness stamps.</title>
+  <!-- The crate: the archive. -->
+  <rect class="t-crate" x="30" y="130" width="200" height="140" rx="6"/>
+  <path class="t-line" d="M30 176H230M30 222H230M50 130V270M210 130V270"/>
+  <text class="t-stencil" x="130" y="205" text-anchor="middle">model/</text>
+  <!-- Witness stamps on the crate: each one cosigned the log. -->
+  <g class="t-stamp">
+    <circle cx="82" cy="246" r="15"/><path d="M75 246l5 5 9-10"/>
+    <circle cx="111" cy="243" r="15"/><path d="M104 243l5 5 9-10"/>
+    <circle cx="140" cy="247" r="15"/><path d="M133 247l5 5 9-10"/>
+  </g>
+  <circle class="t-ring" cx="214" cy="142" r="5"/>
+  <!-- The tag: the sidecar, and the mascot. -->
+  <g transform="translate(266 38) rotate(10)">
+    <path class="t-tag" d="M0 30L30 0H90L120 30V170Q120 178 112 178H8Q0 178 0 170Z"/>
+    <circle class="t-accent" cx="60" cy="26" r="11"/>
+    <circle class="t-hole" cx="60" cy="26" r="5.5"/>
+    <ellipse class="t-eye" cx="45" cy="64" rx="4.5" ry="6"/>
+    <ellipse class="t-eye" cx="75" cy="64" rx="4.5" ry="6"/>
+    <path class="t-line" d="M49 82Q60 91 71 82"/>
+    <path class="t-tick" d="M14 112l5 5 9-10M14 134l5 5 9-10"/>
+    <path class="t-row" d="M38 112H102M38 134H96M16 156H26M38 156H80"/>
+    <circle class="t-accent" cx="106" cy="168" r="16"/>
+    <circle class="t-seal" cx="106" cy="168" r="9.5"/>
+  </g>
+  <!-- The string the sidecar travels on, tied through the eyelet. -->
+  <path class="t-line" d="M214 142C232 92 282 50 320 74"/>
+  <circle class="t-eye" cx="320" cy="74" r="3"/>
+</svg>
