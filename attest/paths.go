@@ -75,8 +75,9 @@ func windowsReserved(seg string) bool {
 // folder is a directory of artifact files. It lists names once and hashes each file at most
 // once, so several sidecars about one large model do not re-read it.
 type folder struct {
-	root   string // absolute, symlinks resolved
+	root   *os.Root // pins the folder: opens through it cannot leave it
 	names  map[string]bool
+	info   map[string]fs.FileInfo // what the walk saw, so hash can check it opened that file
 	hashes map[string]string
 }
 
@@ -87,20 +88,19 @@ func openFolder(dir string) (*folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, err := filepath.EvalSymlinks(abs)
+	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return nil, err
 	}
-	f := &folder{root: root, names: map[string]bool{}, hashes: map[string]string{}}
-	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(resolved)
+	if err != nil {
+		return nil, err
+	}
+	f := &folder{root: root, names: map[string]bool{}, info: map[string]fs.FileInfo{}, hashes: map[string]string{}}
+	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		name := filepath.ToSlash(rel)
 		if d.IsDir() {
 			// A .git folder can carry hooks or config that run commands, so it is never skipped
 			// quietly: crib refuses the folder instead of reporting it as fully attested.
@@ -121,17 +121,25 @@ func openFolder(dir string) (*folder, error) {
 		if len(f.names) >= maxSubjects {
 			return fmt.Errorf("%s has more than %d files", dir, maxSubjects)
 		}
-		f.names[name] = true
+		fi, err := root.Lstat(name)
+		if err != nil {
+			return err
+		}
+		f.names[name], f.info[name] = true, fi
 		return nil
 	})
-	if err != nil {
-		return nil, err
+	if err == nil && len(f.names) == 0 {
+		err = fmt.Errorf("%s has no files", dir)
 	}
-	if len(f.names) == 0 {
-		return nil, fmt.Errorf("%s has no files", dir)
+	if err != nil {
+		root.Close()
+		return nil, err
 	}
 	return f, nil
 }
+
+// Close releases the folder's handle.
+func (f *folder) Close() error { return f.root.Close() }
 
 func (f *folder) sortedNames() []string {
 	out := make([]string, 0, len(f.names))
@@ -144,8 +152,10 @@ func (f *folder) sortedNames() []string {
 
 // hash returns the SHA-256 of the named file. The name must have been listed by openFolder,
 // which keeps every read inside the folder: a name from a sidecar never reaches the filesystem
-// unless the walk already found that exact file.
-// shortcut: the file is opened by path after the walk, so a local process could swap it in between; fine for a single-user verifier, revisit for a shared service.
+// unless the walk already found that exact file. The open goes through the folder's root, so a
+// link swapped in since the walk cannot lead outside it, and the opened file must be the one
+// the walk listed. A file changed in place while it is hashed is not caught: a pass covers the
+// bytes read during the verify, not the folder afterwards.
 func (f *folder) hash(name string) (string, error) {
 	if h, ok := f.hashes[name]; ok {
 		return h, nil
@@ -153,11 +163,18 @@ func (f *folder) hash(name string) (string, error) {
 	if !f.names[name] {
 		return "", errors.New("not in folder")
 	}
-	fh, err := os.Open(filepath.Join(f.root, filepath.FromSlash(name)))
+	fh, err := f.root.Open(name)
 	if err != nil {
 		return "", err
 	}
 	defer fh.Close()
+	got, err := fh.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !got.Mode().IsRegular() || !os.SameFile(f.info[name], got) {
+		return "", errors.New("the file changed after the folder was listed")
+	}
 	h := sha256.New()
 	if _, err := io.Copy(h, fh); err != nil {
 		return "", err

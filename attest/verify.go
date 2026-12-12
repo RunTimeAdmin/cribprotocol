@@ -167,6 +167,7 @@ func EvaluateWithLog(p *Policy, dir string, m *Manifest, sidecars []Sidecar, fac
 		if f, err = openFolder(dir); err != nil {
 			return nil, err
 		}
+		defer f.Close()
 	}
 	rep := &Report{Threshold: p.Threshold, RequireLog: p.RequireLog}
 	counted := map[string]bool{}
