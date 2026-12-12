@@ -69,14 +69,24 @@ func (r keyRule) check(k string) error {
 		return nil
 	}
 	if r.closed {
-		return fmt.Errorf("unexpected key %q", k)
+		return fmt.Errorf("unexpected key %s", quoteKey(k))
 	}
 	for known := range r.known {
 		if strings.EqualFold(known, k) {
-			return fmt.Errorf("key %q is a case variant of %q", k, known)
+			return fmt.Errorf("key %s is a case variant of %q", quoteKey(k), known)
 		}
 	}
 	return nil
+}
+
+// quoteKey quotes a key for an error message, cut to 64 bytes: keys come from untrusted files
+// and one key could otherwise fill the whole input cap.
+func quoteKey(k string) string {
+	const max = 64
+	if len(k) > max {
+		return fmt.Sprintf("%q... (%d bytes)", strings.ToValidUTF8(k[:max], ""), len(k))
+	}
+	return fmt.Sprintf("%q", k)
 }
 
 // foldKey maps keys that Go's decoder would treat as the same field to one string.
@@ -109,7 +119,7 @@ func scanValue(dec *json.Decoder, rule keyRule, depth int) error {
 			}
 			fold := foldKey(k)
 			if seen[fold] {
-				return fmt.Errorf("duplicate key %q", k)
+				return fmt.Errorf("duplicate key %s", quoteKey(k))
 			}
 			seen[fold] = true
 			if err := scanValue(dec, rule, depth+1); err != nil {

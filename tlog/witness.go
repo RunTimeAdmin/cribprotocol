@@ -83,6 +83,18 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 	if err != nil {
 		return cp, false, err
 	}
+	// The checkpoint this witness cosigned last time must still be there, with its cosignature.
+	// Readers cannot tell a deleted checkpoint or a stripped line from one never written, so the
+	// witness is where removing its evidence becomes loud.
+	if st != nil {
+		old, _, err := ReadCheckpoint(in.Dir, st.Size)
+		if err != nil {
+			return cp, false, fmt.Errorf("the checkpoint this witness cosigned last time (size %d) is gone: %w; refusing to cosign", st.Size, err)
+		}
+		if _, ok := old.CosignedBy(in.Name, pub); !ok {
+			return cp, false, fmt.Errorf("this witness's cosignature on checkpoint %d has been removed; refusing to cosign", st.Size)
+		}
+	}
 	now := uint64(in.Now.Unix())
 	// A cosignature earlier than one this witness already made would give entries a bound
 	// earlier than the truth, so a clock that went backwards stops the witness. The log holds

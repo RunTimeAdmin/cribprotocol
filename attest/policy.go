@@ -44,6 +44,7 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	p := &Policy{Keys: map[string]string{}, Threshold: 1}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	line, thresholdLine := 0, 0
+	witnessNames, witnessKeys := map[string]bool{}, map[string]string{} // key -> witness name
 	for sc.Scan() {
 		line++
 		text := strings.TrimSpace(sc.Text())
@@ -77,17 +78,16 @@ func ParsePolicy(data []byte) (*Policy, error) {
 			if _, err := ParsePublicKey(fields[2]); err != nil {
 				return nil, fmt.Errorf("policy line %d: witness key %w", line, err)
 			}
-			for _, w := range p.Witnesses {
-				if w.Name == fields[1] {
-					return nil, fmt.Errorf("policy line %d: witness %s listed twice", line, fields[1])
-				}
-				// A cosignature does not sign the witness's name, so one witness's line can be
-				// copied under a second name by anyone. One key listed twice would then count
-				// as two witnesses.
-				if w.Key == fields[2] {
-					return nil, fmt.Errorf("policy line %d: witness %s has the same key as witness %s; one key is one witness", line, fields[1], w.Name)
-				}
+			if witnessNames[fields[1]] {
+				return nil, fmt.Errorf("policy line %d: witness %s listed twice", line, fields[1])
 			}
+			// A cosignature does not sign the witness's name, so one witness's line can be
+			// copied under a second name by anyone. One key listed twice would then count
+			// as two witnesses.
+			if other, ok := witnessKeys[fields[2]]; ok {
+				return nil, fmt.Errorf("policy line %d: witness %s has the same key as witness %s; one key is one witness", line, fields[1], other)
+			}
+			witnessNames[fields[1]], witnessKeys[fields[2]] = true, fields[1]
 			p.Witnesses = append(p.Witnesses, NamedKey{Name: fields[1], Key: fields[2]})
 		case fields[0] == "threshold":
 			if len(fields) != 2 {

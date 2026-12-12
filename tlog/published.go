@@ -34,6 +34,8 @@ const (
 	MaxDocBytes = 4 << 20
 	// MaxPublishedBytes caps all of a log's published documents together.
 	MaxPublishedBytes = 256 << 20
+	// MaxEntries caps a log's entries.
+	MaxEntries = 1 << 16
 )
 
 func publishedPath(dir string, kind Kind, h Hash) string {
@@ -67,11 +69,40 @@ func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
+	_, werr := f.Write(data)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(path) // created above, so a partial file is this call's own
+	}
+	return werr
+}
+
+// RemoveUnlogged deletes the documents in docs whose entries entries.txt does not list. A
+// writer calls it when an append fails after publishing, so the failure leaves no stray files.
+// A document whose entry is listed is kept: the log needs it.
+func RemoveUnlogged(dir string, docs map[Hash]Kind) error {
+	entries, err := ReadEntries(dir)
+	if err != nil {
 		return err
 	}
-	return f.Close()
+	logged := make(map[Hash]bool, len(entries))
+	for _, e := range entries {
+		logged[e] = true
+	}
+	for h, kind := range docs {
+		if logged[h] {
+			continue
+		}
+		if err := refuseSymlink(filepath.Join(dir, string(kind))); err != nil {
+			return err
+		}
+		if err := os.Remove(publishedPath(dir, kind, h)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // ReadPublished returns the document published for entry h and its kind. Exactly one of the
@@ -118,6 +149,10 @@ func PublishedBytes(dir string, entries []Hash) (int64, error) {
 			}
 			if !fi.Mode().IsRegular() {
 				return 0, fmt.Errorf("%s/%x.crib.json is not a regular file", kind, h)
+			}
+			// Readers refuse an entry published as both, so the writer must not count it once.
+			if size >= 0 {
+				return 0, fmt.Errorf("entry %x is published as both a sidecar and a withdrawal", h)
 			}
 			size = fi.Size()
 		}

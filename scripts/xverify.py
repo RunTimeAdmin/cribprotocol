@@ -443,6 +443,8 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     names = os.listdir(cp_dir)
     if not names or any(not re.fullmatch(r"0|[1-9][0-9]*", n) for n in names):
         raise Refused("checkpoints/ is empty or holds something other than checkpoints")
+    if len(names) > len(entries) + 1:  # at most one per size 0..entries; refused before reading any
+        raise Refused(f"{len(names)} checkpoints for {len(entries)} entries")
     covered_by = []  # (size, trusted witness -> cosignature time), sizes ascending
     latest_text, latest_times = None, {}
     for size in sorted(int(n) for n in names):

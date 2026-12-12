@@ -73,7 +73,7 @@ Both the envelope and the statement MUST be parsed strictly, because a verifier 
 A subject name is a relative path that must mean the same file on Windows, macOS and Linux and must not leave the folder it is resolved in. A name MUST be refused if it:
 
 - is empty, longer than 1,024 bytes, or not valid UTF-8;
-- contains a control character, a Unicode format (Cf) character, U+2028, U+2029 or U+FFFD;
+- contains a control character (Unicode category Cc, which includes U+0080 to U+009F), a Unicode format (Cf) character, U+2028, U+2029 or U+FFFD;
 - contains any of `\ : * ? " < > |`;
 - starts with `/`, or has an empty, `.` or `..` segment;
 - has a segment ending in `.` or space, or a segment whose part before the first dot, ignoring trailing spaces, is a Windows device name in any case: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, or `COM` or `LPT` followed by one of `0`-`9` or the superscripts `¹ ² ³`.
@@ -101,7 +101,7 @@ A signer MUST record `hashes.recomputed` only when its own code hashed the files
 A verifier checks each sidecar against a folder, a manifest, or both. With neither, nothing binds the signature to an artifact, and the verifier MUST refuse to evaluate. Checking against a manifest alone reads no bytes, so a swapped file would pass: a verifier MUST make that mode something the user asks for by name (`crib verify --manifest-only`), and MUST say in its output that the files were not checked.
 
 - **Folder:** every subject must exist as a regular file at its name, with the subject's SHA-256. Every regular file in the folder must be a subject. The walk MUST refuse symlinks and other non-regular files, and folders named `.git`, rather than skipping them, so nothing can hide.
-- **Manifest:** the subjects and the manifest's file list must be the same set of (name, SHA-256) pairs. If the sidecar sets `archive.repo_id`, `revision` or `infohash_v2`, each must equal the manifest's. v0.1 does not recompute `manifest_digest`; that needs OpenFace's own canonicalisation.
+- **Manifest:** the subjects and the manifest's file list must be the same set of (name, SHA-256) pairs. If the sidecar sets `archive.repo_id`, `revision` or `infohash_v2`, each must equal the manifest's. v0.1 does not recompute `manifest_digest`; that needs OpenFace's own canonicalisation. A manifest's `repo_id` and `revision` are at most 200 bytes, as in a sidecar, since a verifier prints them.
 
 Any mismatch makes that sidecar not count. It is still shown.
 
@@ -154,7 +154,7 @@ The log proves that a sidecar existed no later than a time someone other than th
 - all published documents together at most 256 MiB;
 - all checkpoints together at most 128 MiB.
 
-An operator MUST NOT append an entry that would take its log past a limit, and readers and witnesses MUST refuse a log that is past one. A log that reaches a limit is full: its operator starts a new log under a new origin, and the full log stays readable for the sidecars and withdrawals already in it.
+An operator MUST NOT append an entry that would take its log past a limit, and readers and witnesses MUST refuse a log that is past one. A log has at most one checkpoint per size, so a reader MUST refuse a log with more checkpoints than its entries plus one, before reading any of them. A log need not have a checkpoint for every size: one append of several documents writes one checkpoint. A log that reaches a limit is full: its operator starts a new log under a new origin, and the full log stays readable for the sidecars and withdrawals already in it.
 
 v0.1 has no public submission: the operator decides what to append. An operator that accepts documents from others should limit how much each submitter may add, since everything appended is a permanent cost to every reader.
 
@@ -169,7 +169,8 @@ A witness pins one log's origin and key, and remembers the last size and root it
 3. the size is not smaller than the last size it cosigned;
 4. the first (last size) entries still give the root it cosigned;
 5. every entry has its published document, valid, with a matching payload hash;
-6. its clock is not earlier than its newest cosignature, remembered or found in the log. A clock that went backwards would give entries a bound earlier than the truth.
+6. its clock is not earlier than its newest cosignature, remembered or found in the log. A clock that went backwards would give entries a bound earlier than the truth;
+7. the checkpoint at the last size it cosigned is still in the log and still carries its cosignature. A reader cannot tell a deleted checkpoint or a stripped cosignature from one never written, so the witness is where removing that evidence shows.
 
 A witness runs on a schedule, and cosigns the latest checkpoint each time, even when the log has not grown. A recent cosignature is how verifiers tell a current copy of the log from an old one.
 

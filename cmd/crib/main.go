@@ -131,6 +131,7 @@ func sign(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer closeKey(key)
 	in := attest.SignInput{Key: key, Dir: *dir, NameHint: *nameHint, Note: *note, Now: time.Now(), ManifestDigest: *manifestDigest}
 	if *manifestPath != "" {
 		if in.Manifest, err = readManifest(*manifestPath); err != nil {
@@ -235,13 +236,15 @@ func verify(args []string, stdout io.Writer) (int, error) {
 		return 2, errors.New("the policy says log-fresh; pass the log with --log")
 	}
 	if *logDir != "" {
+		// One reading of the clock for the whole run, so every time check agrees.
+		now := time.Now()
 		view, err := openLogView(*logDir, pol)
 		if err != nil {
 			return 2, fmt.Errorf("log: %w", err)
 		}
 		fmt.Fprintf(stdout, "%s\n\n", attest.Clean(describeFreshness(view)))
 		if pol.FreshCount > 0 {
-			if got := view.FreshWitnesses(time.Now(), pol.FreshMaxAge); got < pol.FreshCount {
+			if got := view.FreshWitnesses(now, pol.FreshMaxAge); got < pol.FreshCount {
 				return 2, fmt.Errorf("log: stale copy: the latest checkpoint has %d cosignature(s) from your witnesses newer than %s, your policy needs %d. Pull the log again, or wait for its witnesses to run",
 					got, pol.FreshMaxAge, pol.FreshCount)
 			}
@@ -259,14 +262,14 @@ func verify(args []string, stdout io.Writer) (int, error) {
 		}
 		facts = book.facts
 		logLine = func(r attest.SidecarReport) string {
-			return describeInclusion(view, view.Lookup(r.PayloadHash, time.Now()))
+			return describeInclusion(view, view.Lookup(r.PayloadHash, now))
 		}
 		if fs.NArg() == 0 {
 			var skipped int
 			if sidecars, skipped, err = book.forArchive(*logDir, pol, m); err != nil {
 				return 2, err
 			}
-			fmt.Fprintf(stdout, "found %d sidecar(s) in the log by your policy's keys for %s@%s", len(sidecars), attest.Clean(m.RepoID), attest.Clean(m.Revision))
+			fmt.Fprintf(stdout, "found %d sidecar(s) in the log by your policy's keys for %s@%s", len(sidecars), show(m.RepoID), show(m.Revision))
 			if skipped > 0 {
 				fmt.Fprintf(stdout, " (%d more by other keys not read)", skipped)
 			}
@@ -379,6 +382,7 @@ func logCmd(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer closeKey(key)
 	if args[0] == "init" {
 		if *origin == "" || fs.NArg() != 0 {
 			return errors.New("log init needs --origin and no sidecars")
@@ -450,13 +454,23 @@ func logAdd(dir string, key crypto.Signer, paths []string) (int, tlog.Checkpoint
 		docs = append(docs, doc{p, kind, h, data})
 		hashes = append(hashes, h)
 	}
+	if len(logged) > tlog.MaxEntries {
+		return 0, tlog.Checkpoint{}, fmt.Errorf("adding these would take the log past %d entries; the log is full, start a new one", tlog.MaxEntries)
+	}
+	published := make(map[tlog.Hash]tlog.Kind, len(docs))
 	for _, d := range docs {
 		// Published before it is logged, so a logged entry always has its file.
 		if err := tlog.WritePublished(dir, d.kind, d.hash, d.data); err != nil {
-			return 0, tlog.Checkpoint{}, fmt.Errorf("%s: %w", d.path, err)
+			return 0, tlog.Checkpoint{}, errors.Join(fmt.Errorf("%s: %w", d.path, err), tlog.RemoveUnlogged(dir, published))
 		}
+		published[d.hash] = d.kind
 	}
-	return tlog.Add(dir, key, hashes)
+	added, cp, err := tlog.Add(dir, key, hashes)
+	if err != nil {
+		// Take back the documents whose entries did not make it into entries.txt.
+		return 0, cp, errors.Join(err, tlog.RemoveUnlogged(dir, published))
+	}
+	return added, cp, nil
 }
 
 func witnessCmd(args []string, stdout io.Writer) error {
@@ -484,6 +498,7 @@ func witnessCmd(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer closeKey(key)
 	cp, refreshed, err := tlog.CosignLatest(tlog.CosignInput{
 		Dir: *dir, Origin: *origin, LogKey: logKey, Name: *name, Key: key, StatePath: *statePath, Now: time.Now(),
 		CheckEntries: checkPublished,
@@ -603,6 +618,7 @@ func withdrawCmd(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer closeKey(key)
 	w := &attest.Withdrawal{
 		Key:         attest.FormatPublicKey(key.Public().(ed25519.PublicKey)),
 		WithdrawnAt: time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),

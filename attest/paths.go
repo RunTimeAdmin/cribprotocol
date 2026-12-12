@@ -29,7 +29,7 @@ func ValidSubjectName(name string) error {
 	for _, r := range name {
 		// U+FFFD is refused because Go's decoder turns a lone surrogate escape into it while
 		// other parsers keep the surrogate, so the same bytes would name different files.
-		if r < 0x20 || r == 0x7f || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 || r == utf8.RuneError {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 || r == utf8.RuneError {
 			return fmt.Errorf("name %q has a control or formatting character", name)
 		}
 		if strings.ContainsRune(`\:*?"<>|`, r) {

@@ -32,6 +32,10 @@ func ParseManifest(data []byte) (*Manifest, error) {
 	if m.SchemaVersion != "openface.manifest.v1" {
 		return nil, errors.New("manifest: schema_version is not openface.manifest.v1")
 	}
+	// The same limit as a statement's repo_id and revision; both are printed in reports.
+	if len(m.RepoID) > maxShort || len(m.Revision) > maxShort {
+		return nil, fmt.Errorf("manifest: repo_id and revision are limited to %d bytes", maxShort)
+	}
 	if len(m.Files) == 0 || len(m.Files) > maxSubjects {
 		return nil, errors.New("manifest: needs 1 to 100000 files")
 	}
