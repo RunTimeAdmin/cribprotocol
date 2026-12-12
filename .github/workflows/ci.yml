@@ -67,6 +67,11 @@ jobs:
         run: python -I scripts/xverify.py --vectors testdata/vectors/sidecars.json
       - name: withdrawal vectors
         run: python -I scripts/xverify.py --vectors testdata/vectors/withdrawals.json
+      - name: log, checkpoint note and policy vectors
+        run: |
+          python -I scripts/xverify.py --vectors testdata/vectors/log.json
+          python -I scripts/xverify.py --vectors testdata/vectors/notes.json
+          python -I scripts/xverify.py --vectors testdata/vectors/policy.json
       - name: site builds
         run: |
           python -I site/build.py

@@ -1,0 +1,327 @@
+{
+  "about": "Crib v0.1 policy vectors (section 5). Each case gives a policy file and, for evaluation cases, the sidecar files to evaluate against the manifest, with no folder and no log. Keys are derived as Ed25519 seed = SHA-256(\"crib test vector key policy \" + name); anyone can derive them, so never trust them.",
+  "keys": {
+    "alice": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf",
+    "bob": "ed25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0",
+    "carol": "ed25519:00edf86f34d3a0436b762f36235957e826edfe61f0ce8049fce1aca14f10c236",
+    "dave": "ed25519:9c560fa55511364174d51f3ea81b779bd6aa7d3edefb013f1793e629ac14d1db",
+    "erin": "ed25519:0678adca5e68582e240309dcf0c4ded28750170ae0298213709c32f1e9019fee",
+    "frank": "ed25519:24bd205907b5e8da6dd36e095a7472191ed9ada7b02352c518db248cfecb30bf",
+    "log": "ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a",
+    "witness1": "ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60",
+    "witness2": "ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0"
+  },
+  "manifest": "manifest.json",
+  "cases": [
+    {
+      "name": "one-key",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf alice\n",
+      "sidecars": [
+        "alice-plain"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "alice"
+      ],
+      "met": true,
+      "tests": "a trusted key with no checks meets threshold 1"
+    },
+    {
+      "name": "untrusted-ignored",
+      "policy": "ed25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\n",
+      "sidecars": [
+        "alice-plain"
+      ],
+      "policy_valid": true,
+      "counted": [],
+      "met": false,
+      "tests": "a sidecar whose key is not in the policy does not count"
+    },
+    {
+      "name": "key-counts-once",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\ned25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\nthreshold 2\n",
+      "sidecars": [
+        "alice-plain",
+        "alice-licence-pass"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "alice"
+      ],
+      "met": false,
+      "tests": "two sidecars by one key count once toward the threshold"
+    },
+    {
+      "name": "threshold-two",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\ned25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\nthreshold 2\n",
+      "sidecars": [
+        "alice-plain",
+        "bob-licence-pass"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "alice",
+        "bob"
+      ],
+      "met": true,
+      "tests": "two distinct trusted keys meet threshold 2"
+    },
+    {
+      "name": "require-check",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\ned25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\nrequire-check license.read\nrequire-check pickle.scanned\n",
+      "sidecars": [
+        "alice-plain",
+        "alice-licence-pass",
+        "bob-licence-pass"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "bob"
+      ],
+      "met": true,
+      "tests": "only sidecars reporting pass for every required check count"
+    },
+    {
+      "name": "require-check-one-of-two",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nrequire-check license.read\n",
+      "sidecars": [
+        "alice-plain",
+        "alice-licence-pass"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "alice"
+      ],
+      "met": true,
+      "tests": "a key counts if any one of its sidecars passes the requirements"
+    },
+    {
+      "name": "skipped-is-not-pass",
+      "policy": "ed25519:9c560fa55511364174d51f3ea81b779bd6aa7d3edefb013f1793e629ac14d1db\nrequire-check license.read\n",
+      "sidecars": [
+        "dave-licence-skipped"
+      ],
+      "policy_valid": true,
+      "counted": [],
+      "met": false,
+      "tests": "skipped does not satisfy a required check"
+    },
+    {
+      "name": "skipped-not-required",
+      "policy": "ed25519:9c560fa55511364174d51f3ea81b779bd6aa7d3edefb013f1793e629ac14d1db\n",
+      "sidecars": [
+        "dave-licence-skipped"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "dave"
+      ],
+      "met": true,
+      "tests": "a skipped check that is not required does not stop a sidecar counting"
+    },
+    {
+      "name": "fail-never-counts",
+      "policy": "ed25519:00edf86f34d3a0436b762f36235957e826edfe61f0ce8049fce1aca14f10c236\n",
+      "sidecars": [
+        "carol-one-fail"
+      ],
+      "policy_valid": true,
+      "counted": [],
+      "met": false,
+      "tests": "a sidecar reporting fail for any check never counts, required or not"
+    },
+    {
+      "name": "files-differ",
+      "policy": "ed25519:0678adca5e68582e240309dcf0c4ded28750170ae0298213709c32f1e9019fee\n",
+      "sidecars": [
+        "erin-other-files"
+      ],
+      "policy_valid": true,
+      "counted": [],
+      "met": false,
+      "tests": "a sidecar whose subjects differ from the manifest does not count"
+    },
+    {
+      "name": "unknown-check-ignored",
+      "policy": "ed25519:24bd205907b5e8da6dd36e095a7472191ed9ada7b02352c518db248cfecb30bf\nrequire-check license.read\n",
+      "sidecars": [
+        "frank-unknown-check"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "frank"
+      ],
+      "met": true,
+      "tests": "an unknown check type passing is shown but changes nothing"
+    },
+    {
+      "name": "comments-and-labels",
+      "policy": "# trusted attesters\n\n  ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf   Alice Example Lab   # inline\n\ted25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\nthreshold 2 # both\n",
+      "sidecars": [
+        "alice-plain",
+        "bob-licence-pass",
+        "carol-one-fail"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "alice",
+        "bob"
+      ],
+      "met": true,
+      "tests": "comments, blank lines and labels are ignored; labels may have spaces"
+    },
+    {
+      "name": "log-lines-parse",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nlog-fresh 2 24h\n",
+      "sidecars": [
+        "alice-plain"
+      ],
+      "policy_valid": true,
+      "counted": [
+        "alice"
+      ],
+      "met": true,
+      "tests": "log, witness and log-fresh lines do not change counting without a log"
+    },
+    {
+      "name": "no-keys",
+      "policy": "threshold 1\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a policy must list at least one key"
+    },
+    {
+      "name": "threshold-over-keys",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nthreshold 2\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "threshold may not exceed the number of keys"
+    },
+    {
+      "name": "threshold-zero",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nthreshold 0\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "threshold must be 1 or more"
+    },
+    {
+      "name": "threshold-not-decimal",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nthreshold two\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "threshold must be a whole number"
+    },
+    {
+      "name": "key-twice",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf a\ned25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf b\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a key may be listed once"
+    },
+    {
+      "name": "key-uppercase",
+      "policy": "ED25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\ned25519:77DF06504FF2119B5A2DB4CBA3D5073F58B9325EB872D94903EBD503EBF968F0\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "keys are lowercase hex"
+    },
+    {
+      "name": "key-small-order",
+      "policy": "ed25519:0100000000000000000000000000000000000000000000000000000000000000\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a small-order key is refused (anyone could sign as it)"
+    },
+    {
+      "name": "key-noncanonical",
+      "policy": "ed25519:edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a non-canonical point encoding is refused"
+    },
+    {
+      "name": "unknown-directive",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\ntrust everyone\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "an unknown line is refused"
+    },
+    {
+      "name": "require-unknown-check",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nrequire-check lab.custom\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "require-check takes only a known check type"
+    },
+    {
+      "name": "two-log-lines",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog a ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nlog b ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "at most one log line"
+    },
+    {
+      "name": "witness-name-twice",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nwitness w1 ed25519:77df06504ff2119b5a2db4cba3d5073f58b9325eb872d94903ebd503ebf968f0\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a witness name may be listed once"
+    },
+    {
+      "name": "witness-key-twice",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nwitness w3 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "one key under two witness names is refused"
+    },
+    {
+      "name": "witness-is-log-key",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nwitness w3 ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "a witness may not have the log's key"
+    },
+    {
+      "name": "log-fresh-too-many",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nlog-fresh 3 24h\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "log-fresh N needs at least N witnesses"
+    },
+    {
+      "name": "log-fresh-no-log",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nlog-fresh 1 24h\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "log-fresh needs a log line"
+    },
+    {
+      "name": "log-fresh-bad-age",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nlog-fresh 1 0s\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "max-age must be a positive duration"
+    },
+    {
+      "name": "log-fresh-compound-age",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nlog-fresh 1 1h30m\n",
+      "sidecars": null,
+      "policy_valid": true,
+      "tests": "max-age may combine units"
+    },
+    {
+      "name": "require-log-without-fresh",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nrequire-log\n",
+      "sidecars": null,
+      "policy_valid": false,
+      "tests": "require-log needs a log-fresh line"
+    },
+    {
+      "name": "require-log-with-fresh",
+      "policy": "ed25519:4292ffe1e1eabfce17e566179fb2e4a1079daf8e21b9690a0547c3bfedd7fcbf\nlog cribprotocol.com/log/x ed25519:c6833bc9d96b3ff734906749f6e4654aea442333400c10e34ac5c548dc55996a\nwitness w1 ed25519:bf897c490b101ce0b939d38a0379303bc6ac57447ceb160441488100b8ca9c60\nwitness w2 ed25519:cf3339062801469b42022261052ddbcb73dcb8d5c5451a49d7f3a0a2ba8de6e0\nlog-fresh 1 24h\nrequire-log\n",
+      "sidecars": null,
+      "policy_valid": true,
+      "tests": "require-log with log-fresh parses"
+    }
+  ]
+}
