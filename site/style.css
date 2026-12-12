@@ -1,0 +1,166 @@
+/* Crib Protocol site. System faces only: nothing to download, nothing to track. */
+:root {
+  --paper: #f5f1e8;
+  --paper-deep: #ebe5d8;
+  --ink: #1d1b18;
+  --ink-soft: #57524a;
+  --rule: #d6cfc0;
+  --accent: #9c3d1a;
+  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  --sans: "Segoe UI", -apple-system, system-ui, Roboto, "Noto Sans", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171512;
+    --paper-deep: #221f1a;
+    --ink: #ebe5da;
+    --ink-soft: #a9a196;
+    --rule: #3a352d;
+    --accent: #e48a5f;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-weight: 400;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -3rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+.skip:focus { top: 1rem; }
+
+header.site, main, footer.site {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+header.site {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-top: 1.75rem;
+  padding-bottom: 1.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mark {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--ink);
+  text-decoration: none;
+  letter-spacing: 0.01em;
+}
+
+nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; font-size: 0.9375rem; }
+nav a { color: var(--ink-soft); text-decoration: none; padding: 0.25rem 0; }
+
+h1, h2, h3 { font-family: var(--serif); color: var(--ink); text-wrap: balance; }
+
+h1 {
+  font-weight: 400;
+  font-size: clamp(2rem, 1.3rem + 3vw, 3.1rem);
+  line-height: 1.12;
+  letter-spacing: 0;
+  margin: 0 0 1.5rem;
+  max-width: 20ch;
+}
+
+h2 {
+  font-weight: 700;
+  font-size: 1.375rem;
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+
+h3 { font-weight: 700; font-size: 1.125rem; margin: 2rem 0 0.5rem; }
+
+p, li, dd { max-width: 65ch; }
+
+section { padding: 2.5rem 0; border-bottom: 1px solid var(--rule); }
+section:last-child { border-bottom: 0; }
+
+.lede { padding-top: 3.5rem; }
+.lede p { font-size: 1.1875rem; font-weight: 300; }
+.lede .status { color: var(--ink-soft); font-size: 0.9375rem; font-weight: 400; }
+
+.facts { display: grid; grid-template-columns: 6rem 1fr; gap: 0.9rem 1.5rem; margin: 1.25rem 0 0; }
+.facts dt { font-family: var(--serif); font-weight: 700; }
+.facts dd { margin: 0; }
+@media (max-width: 34rem) {
+  .facts { grid-template-columns: 1fr; gap: 0.15rem; }
+  .facts dd { margin-bottom: 0.9rem; }
+}
+
+.limits, .files { padding-left: 1.1rem; }
+.limits li, .files li { margin: 0.5rem 0; }
+
+code, pre { font-family: var(--mono); font-size: 0.875em; }
+p code, li code, td code { background: var(--paper-deep); padding: 0.1em 0.3em; border-radius: 3px; }
+
+pre {
+  background: var(--paper-deep);
+  padding: 1rem 1.25rem;
+  border-radius: 4px;
+  overflow-x: auto;
+  line-height: 1.5;
+  max-width: 100%;
+}
+
+.hash {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+footer.site {
+  padding-top: 1.5rem;
+  padding-bottom: 3rem;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+/* The spec page */
+.spec h1 { max-width: none; font-size: clamp(1.9rem, 1.4rem + 2vw, 2.6rem); margin-top: 3rem; }
+.spec h2 { margin-top: 2.75rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.spec table { border-collapse: collapse; margin: 1rem 0; display: block; overflow-x: auto; }
+.spec th, .spec td { text-align: left; vertical-align: top; padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--rule); }
+.spec th { font-family: var(--serif); }
+.spec main, main.spec { padding-bottom: 3rem; }
+.spec .note { color: var(--ink-soft); font-size: 0.9375rem; }
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover { text-decoration-thickness: 2px; }
+  nav a:hover { color: var(--ink); text-decoration: underline; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
