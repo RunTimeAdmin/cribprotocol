@@ -43,7 +43,7 @@ type NamedKey struct {
 func ParsePolicy(data []byte) (*Policy, error) {
 	p := &Policy{Keys: map[string]string{}, Threshold: 1}
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	line := 0
+	line, thresholdLine := 0, 0
 	for sc.Scan() {
 		line++
 		text := strings.TrimSpace(sc.Text())
@@ -93,6 +93,12 @@ func ParsePolicy(data []byte) (*Policy, error) {
 			if len(fields) != 2 {
 				return nil, fmt.Errorf("policy line %d: threshold <n>", line)
 			}
+			// A second line would silently replace the first, so joining two policy files
+			// could lower a threshold without anyone noticing.
+			if thresholdLine != 0 {
+				return nil, fmt.Errorf("policy line %d: a second threshold line (the first is line %d)", line, thresholdLine)
+			}
+			thresholdLine = line
 			n, err := strconv.Atoi(fields[1])
 			if err != nil || n < 1 {
 				return nil, fmt.Errorf("policy line %d: threshold must be a whole number of 1 or more", line)
@@ -141,6 +147,9 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	}
 	if len(p.Keys) == 0 {
 		return nil, fmt.Errorf("policy lists no keys")
+	}
+	if len(p.Witnesses) > 0 && p.LogOrigin == "" {
+		return nil, fmt.Errorf("witness lines need a log line; without one they are never used")
 	}
 	for _, w := range p.Witnesses {
 		if w.Key == p.LogKey {

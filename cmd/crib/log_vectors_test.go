@@ -287,14 +287,14 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		}
 		return (&tlog.Note{Text: cp.Body(), Sigs: []tlog.SigLine{sig}}).Bytes()
 	}
-	// cosignedAlso adds a w2 cosignature at time at; cosignedOnly keeps only the log's signature
-	// and a w2 cosignature at time at.
-	cosign := func(cp []byte, at uint64, keep int) []byte {
+	// cosignAs keeps the first keep signature lines (all with -1) and adds w's cosignature at
+	// time at; cosignedOnly keeps only the log's signature and adds w2's.
+	cosignAs := func(w string, cp []byte, at uint64, keep int) []byte {
 		n, err := tlog.ParseNote(cp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sig, err := tlog.Cosign("w2", lvKey("w2"), n.Text, at)
+		sig, err := tlog.Cosign(w, lvKey(w), n.Text, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -304,8 +304,7 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		n.Sigs = append(n.Sigs, sig)
 		return n.Bytes()
 	}
-	cosignedAlso := func(cp []byte, at uint64) []byte { return cosign(cp, at, -1) }
-	cosignedOnly := func(cp []byte, at uint64) []byte { return cosign(cp, at, 1) }
+	cosignedOnly := func(cp []byte, at uint64) []byte { return cosignAs("w2", cp, at, 1) }
 	var all []tlog.Hash
 	for _, l := range lines {
 		b, _ := hex.DecodeString(l)
@@ -324,15 +323,21 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		valid("no-fresh", "without fresh/, freshness comes from cosignatures on the latest checkpoint",
 			with(map[string][]byte{"fresh/6": nil}), map[string]int64{"w1": tW1cp6, "w2": tW2cp6},
 			[]lvFreshCheck{{Now: tW1ref + 60, MaxAgeSeconds: 3600, FreshWitnesses: 0}}, nil),
-		{Dir: "future-cosignature", Tests: "cosignatures more than 5 minutes after the reader's clock set no time bound, " +
-			"including one at 2^63, which a 64-bit signed reader would wrap to a date before 1970",
-			LogValid: true, Entries: append(slices.Clone(entries[:3]), lvEntry{h("c1"), "sidecar", nil}, lvEntry{h("wC"), "withdrawal", nil}, lvEntry{h("c2"), "sidecar", nil}),
+		{Dir: "future-cosignature", Tests: "cosignatures more than 5 minutes after the reader's clock set no time bound: " +
+			"w1's on checkpoint 3 at 2^63, which a 64-bit signed reader would wrap to a date before 1970, and w2's on " +
+			"checkpoint 6 an hour ahead",
+			LogValid: true, Entries: []lvEntry{{h("a1"), "sidecar", nil}, {h("b1"), "sidecar", nil}, {h("wA"), "withdrawal", nil},
+				{h("c1"), "sidecar", nil}, {h("wC"), "withdrawal", nil}, {h("c2"), "sidecar", nil}},
 			Latest: map[string]int64{"w1": tW1ref, "w2": lvVerifyNow + 3600}, Withdrawn: withdrawn,
 			FreshChecks: []lvFreshCheck{{Now: lvVerifyNow, MaxAgeSeconds: 7 * 86400, FreshWitnesses: 1}},
 			files: with(map[string][]byte{
-				"checkpoints/3": cosignedAlso(good["checkpoints/3"], 1<<63),
+				"checkpoints/3": cosignAs("w1", good["checkpoints/3"], 1<<63, 2),
 				"checkpoints/6": cosignedOnly(good["checkpoints/6"], lvVerifyNow+3600),
 			})},
+		valid("witness-clock-backwards", "w1's clock went back 47 hours: its cosignature on checkpoint 6 is earlier than its "+
+			"cosignature on checkpoint 3, so it sets no bound, and entries 0 to 2 keep w1's time on checkpoint 3",
+			with(map[string][]byte{"checkpoints/6": cosignAs("w1", good["checkpoints/6"], tW1cp3-47*3600, 2)}),
+			map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
 		valid("old-fresh-ignored", "fresh/ files for older checkpoints are ignored, even unreadable ones",
 			with(map[string][]byte{"fresh/3": []byte("not a note\n")}), map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
 

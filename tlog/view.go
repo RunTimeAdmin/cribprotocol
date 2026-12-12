@@ -92,7 +92,7 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 				continue
 			}
 			wc.sigs = append(wc.sigs, cosignature{by: w.Name, at: t})
-			if at := time.Unix(int64(t), 0).UTC(); at.After(v.Latest[w.Name]) {
+			if at := unixTime(t); at.After(v.Latest[w.Name]) {
 				v.Latest[w.Name] = at
 			}
 		}
@@ -114,7 +114,7 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 			if !ok {
 				continue
 			}
-			if at := time.Unix(int64(t), 0).UTC(); at.After(v.Latest[w.Name]) {
+			if at := unixTime(t); at.After(v.Latest[w.Name]) {
 				v.Latest[w.Name] = at
 			}
 		}
@@ -131,7 +131,9 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 // Lookup reports whether entry is in the log and the earliest trusted cosignature covering it.
 // Cosignatures timed more than maxClockSkew after now are ignored: a witness whose clock is
 // that far ahead proves nothing, and a time past the year 292 billion would otherwise wrap
-// to a date before 1970 and win as the earliest.
+// to a date before 1970 and win as the earliest. So is a cosignature timed earlier than one
+// the same witness made on a smaller checkpoint: that witness's clock went backwards, and
+// the earlier time would be a bound earlier than the truth.
 func (v *View) Lookup(entry Hash, now time.Time) Inclusion {
 	i, ok := v.index[entry]
 	if !ok {
@@ -140,12 +142,17 @@ func (v *View) Lookup(entry Hash, now time.Time) Inclusion {
 	inc := Inclusion{Logged: true, Index: i}
 	limit := now.Add(maxClockSkew).Unix()
 	var best uint64
+	newest := map[string]uint64{} // per witness, its newest counted time so far; sizes ascend
 	for _, c := range v.cps {
-		if c.size <= uint64(i) {
-			continue
-		}
 		for _, s := range c.sigs {
-			if limit < 0 || s.at > uint64(limit) || (inc.Witnessed && s.at >= best) {
+			if limit < 0 || s.at > uint64(limit) {
+				continue
+			}
+			if last, seen := newest[s.by]; seen && s.at < last {
+				continue
+			}
+			newest[s.by] = s.at
+			if c.size <= uint64(i) || (inc.Witnessed && s.at >= best) {
 				continue
 			}
 			best = s.at
@@ -153,6 +160,14 @@ func (v *View) Lookup(entry Hash, now time.Time) Inclusion {
 		}
 	}
 	return inc
+}
+
+// unixTime converts a cosignature time. Times past the year 9999 are held at its end: still
+// far in the future, so never fresh, where a plain conversion past 2^63 would wrap to a date
+// long past.
+func unixTime(t uint64) time.Time {
+	const maxTime = 253402300799 // 9999-12-31T23:59:59Z
+	return time.Unix(int64(min(t, maxTime)), 0).UTC()
 }
 
 // maxClockSkew is how far in the future a witness's cosignature time may be and still count

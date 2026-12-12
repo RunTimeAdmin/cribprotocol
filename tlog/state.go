@@ -17,6 +17,9 @@ type LogState struct {
 	LogKey string `json:"log_key"`
 	Size   uint64 `json:"size"`
 	Root   string `json:"root"`
+	// LastCosigned is a witness's newest cosignature time on this log. A witness refuses to
+	// cosign with an earlier clock. Verifiers leave it out.
+	LastCosigned uint64 `json:"last_cosigned,omitempty"`
 }
 
 func formatLogKey(k ed25519.PublicKey) string { return "ed25519:" + hex.EncodeToString(k) }
@@ -59,7 +62,10 @@ func (st *LogState) CheckExtends(origin string, logKey ed25519.PublicKey, entrie
 
 // SaveState records checkpoint (size, root) of the log as the last one accepted.
 func SaveState(path, origin string, logKey ed25519.PublicKey, size uint64, root Hash) error {
-	st := LogState{Origin: origin, LogKey: formatLogKey(logKey), Size: size, Root: base64.StdEncoding.EncodeToString(root[:])}
+	return saveState(path, LogState{Origin: origin, LogKey: formatLogKey(logKey), Size: size, Root: base64.StdEncoding.EncodeToString(root[:])})
+}
+
+func saveState(path string, st LogState) error {
 	data, _ := json.MarshalIndent(st, "", "  ")
 	return writeAtomic(path, append(data, '\n'))
 }

@@ -23,9 +23,9 @@ func TestRefreshKeepsEarliestCosignature(t *testing.T) {
 	if refreshed, err := l.cosign(5000); err != nil || !refreshed {
 		t.Fatalf("second cosign: refreshed=%v err=%v", refreshed, err)
 	}
-	// A clock that went backwards must not replace the newer refresh.
-	if _, err := l.cosign(3000); err != nil {
-		t.Fatal(err)
+	// A clock that went backwards must not replace the newer refresh: the witness refuses.
+	if _, err := l.cosign(3000); err == nil {
+		t.Fatal("a witness whose clock went backwards cosigned")
 	}
 	after, _ := os.ReadFile(checkpointPath(l.dir, 2))
 	if !bytes.Equal(before, after) {

@@ -3,6 +3,7 @@ package tlog
 import (
 	"crypto"
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -83,6 +84,20 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 		return cp, false, err
 	}
 	now := uint64(in.Now.Unix())
+	// A cosignature earlier than one this witness already made would give entries a bound
+	// earlier than the truth, so a clock that went backwards stops the witness. The log holds
+	// its earlier cosignatures; the state file covers ones an operator has since removed.
+	last, err := lastCosigned(in.Dir, in.Name, pub, cp.Size, n.Text)
+	if err != nil {
+		return cp, false, err
+	}
+	if st != nil && st.LastCosigned > last {
+		last = st.LastCosigned
+	}
+	if now < last {
+		return cp, false, fmt.Errorf("the clock reads %s, before this witness's last cosignature at %s; refusing to cosign until the clock is fixed",
+			in.Now.UTC().Format(time.RFC3339), time.Unix(int64(last), 0).UTC().Format(time.RFC3339))
+	}
 	sig, err := Cosign(in.Name, in.Key, n.Text, now)
 	if err != nil {
 		return cp, false, err
@@ -110,13 +125,39 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 			return cp, false, err
 		}
 	}
-	return cp, refreshed, SaveState(in.StatePath, in.Origin, in.LogKey, cp.Size, cp.Root)
+	return cp, refreshed, saveState(in.StatePath, LogState{Origin: in.Origin, LogKey: formatLogKey(in.LogKey), Size: cp.Size,
+		Root: base64.StdEncoding.EncodeToString(cp.Root[:]), LastCosigned: now})
+}
+
+// lastCosigned is the newest time among name's cosignatures in the log: on every checkpoint,
+// and in fresh/ for the latest one.
+func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latestText string) (uint64, error) {
+	sizes, err := Sizes(dir)
+	if err != nil {
+		return 0, err
+	}
+	var last uint64
+	for _, size := range sizes {
+		n, _, err := ReadCheckpoint(dir, size)
+		if err != nil {
+			return 0, err
+		}
+		if t, ok := n.CosignedBy(name, pub); ok && t > last {
+			last = t
+		}
+	}
+	if f, err := ReadFresh(dir, latest, latestText); err == nil && f != nil {
+		if t, ok := f.CosignedBy(name, pub); ok && t > last {
+			last = t
+		}
+	}
+	return last, nil
 }
 
 // refresh puts sig, a cosignature of checkpoint n with the current time, into fresh/<size>:
 // a copy of the checkpoint's text and the log's own signature, plus each witness's newest
-// cosignature. Other witnesses' lines are kept. A clock that went backwards leaves a newer
-// cosignature alone.
+// cosignature. Other witnesses' lines are kept. A clock that has not moved past the newest
+// cosignature writes nothing and is an error, so a stuck clock does not look like a refresh.
 func refresh(dir string, cp Checkpoint, n *Note, sig SigLine, pub ed25519.PublicKey, first, now uint64) error {
 	if err := os.Mkdir(filepath.Join(dir, freshDir), 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
@@ -146,7 +187,8 @@ func refresh(dir string, cp Checkpoint, n *Note, sig SigLine, pub ed25519.Public
 		newest = t
 	}
 	if now <= newest {
-		return nil
+		return fmt.Errorf("the clock has not moved past this witness's last cosignature at %s; nothing refreshed",
+			time.Unix(int64(newest), 0).UTC().Format(time.RFC3339))
 	}
 	placed := false
 	for i, s := range f.Sigs {

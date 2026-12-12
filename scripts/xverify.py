@@ -316,9 +316,9 @@ def parse_policy(text: str):
                 return None
             pol["witnesses"][f[1]] = f[2]
         elif f[0] == "threshold":
-            if len(f) != 2 or not re.fullmatch(r"\+?[0-9]+", f[1]) or int(f[1]) < 1:
+            if len(f) != 2 or "threshold_line" in pol or not re.fullmatch(r"\+?[0-9]+", f[1]) or int(f[1]) < 1:
                 return None
-            pol["threshold"] = int(f[1])
+            pol["threshold"], pol["threshold_line"] = int(f[1]), True
         elif f[0] == "log-fresh":
             if len(f) != 3 or pol["fresh"] or not re.fullmatch(r"\+?[0-9]+", f[1]) or int(f[1]) < 1:
                 return None
@@ -341,7 +341,7 @@ def parse_policy(text: str):
         else:
             return None
     log_key = pol["log"][1] if pol["log"] else None
-    if (not pol["keys"] or log_key in pol["witnesses"].values()
+    if (not pol["keys"] or log_key in pol["witnesses"].values() or (pol["witnesses"] and pol["log"] is None)
             or (pol["fresh"] and (pol["log"] is None or pol["fresh"] > len(pol["witnesses"])))
             or (pol["require_log"] and not pol["fresh"]) or pol["threshold"] > len(pol["keys"])):
         return None
@@ -426,7 +426,8 @@ def _read(path: str) -> bytes:
 def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, bytes], now: int) -> dict:
     """Reads a log folder as section 7.3 says, raising Refused if a reader must refuse it.
     Returns the entries in order, each entry's earliest trusted cosignature time no more than 5
-    minutes after now (a witness whose clock is further ahead proves nothing), each trusted
+    minutes after now (a witness whose clock is further ahead proves nothing) and no earlier than
+    that witness's time on a smaller checkpoint (its clock went backwards), each trusted
     witness's freshness time on the latest checkpoint, and the withdrawals."""
     raw = _read(os.path.join(folder, "entries.txt")).decode("ascii", "replace")
     if raw and not raw.endswith("\n"):
@@ -442,7 +443,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     names = os.listdir(cp_dir)
     if not names or any(not re.fullmatch(r"0|[1-9][0-9]*", n) for n in names):
         raise Refused("checkpoints/ is empty or holds something other than checkpoints")
-    covered_by = []  # (size, trusted cosignature times)
+    covered_by = []  # (size, trusted witness -> cosignature time), sizes ascending
     latest_text, latest_times = None, {}
     for size in sorted(int(n) for n in names):
         note = parse_note(_read(os.path.join(cp_dir, str(size))))
@@ -451,7 +452,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
                 or size > len(leaves) or tree_hash(leaves[:size]) != cp[2]):
             raise Refused(f"checkpoint {size} is not a valid checkpoint of these entries by the log key")
         times = {w: t for w, pub in witnesses.items() if (t := cosigned_at(note, w, pub)) is not None}
-        covered_by.append((size, list(times.values())))
+        covered_by.append((size, dict(times)))  # a copy: fresh/ updates latest_times later
         latest_text, latest_times = note[0], times
     if covered_by[-1][0] != len(leaves):
         raise Refused("entries no checkpoint covers")
@@ -488,8 +489,18 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         else:
             signers[e] = doc["predicate"]["attester"]["key"]
 
+    # Cosignatures that set a time bound: none more than 5 minutes after now, and none earlier
+    # than the same witness's cosignature on a smaller checkpoint (its clock went backwards).
+    counted, newest = [], {}
+    for size, times in covered_by:
+        for w, t in times.items():
+            if t > now + 300 or t < newest.get(w, t):
+                continue
+            newest[w] = t
+            counted.append((size, t))
+
     def bound(i):
-        times = [t for size, ts in covered_by if size > i for t in ts if t <= now + 300]
+        times = [t for size, t in counted if size > i]
         return min(times) if times else None
 
     return {"entries": entries, "kinds": kinds, "witnessed_at": [bound(i) for i in range(len(entries))],

@@ -22,7 +22,7 @@ go build ./cmd/crib
 go test ./...
 ```
 
-`testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it, a witness log, 20 checkpoint notes, 36 policies and 22 log folders. `scripts/xverify.py` checks the signature, log and policy answers with an implementation that shares no code with `crib`:
+`testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it, a witness log, 20 checkpoint notes, 38 policies and 23 log folders. `scripts/xverify.py` checks the signature, log and policy answers with an implementation that shares no code with `crib`:
 
 ```
 python -I scripts/xverify.py --vectors testdata/vectors/sidecars.json
@@ -73,6 +73,8 @@ A key file is readable by its owner only. On Windows, crib sets an access list w
 `keygen --encrypt` and `key encrypt` write the key as a passphrase-encrypted [age](https://age-encryption.org) file, which `age -d` can also decrypt. `key encrypt` leaves the plain file in place: check that the new one works, then delete the old one yourself. crib asks for the passphrase on the terminal. For a run with no terminal, such as a scheduled witness, put the passphrase in a file readable only by you and name it in `CRIB_PASSPHRASE_FILE`.
 
 To keep the key out of any file crib reads, hold it in ssh-agent and pass `--key ssh-agent:ed25519:<public key hex>` wherever a key file goes. crib asks the agent to sign and never sees the private key. The agent must hold an Ed25519 key: crib finds it through `SSH_AUTH_SOCK`, or on Windows through the OpenSSH agent service. Every signature the agent returns is checked before crib uses it.
+
+Use a key made for crib alone, not one you also log in to servers with. Anything that can reach the agent can ask it to sign, so a key shared with SSH can sign sidecars for any program running as you, and any server you forward the agent to. Add it with `ssh-add -c` where your agent supports confirmation, so each signature asks you first.
 
 ## Licence
 
