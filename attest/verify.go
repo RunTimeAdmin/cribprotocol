@@ -14,21 +14,28 @@ const MaxSidecarBytes = 16 << 20
 // ParseSidecar decodes a sidecar, checks its signature against the key named inside the signed
 // statement, and validates the statement. It says nothing about trust: any key can sign.
 func ParseSidecar(data []byte) (*Statement, error) {
+	st, _, err := ParseSidecarHash(data)
+	return st, err
+}
+
+// ParseSidecarHash is ParseSidecar that also returns the sidecar's PayloadHash, from the same
+// parse, so a caller that needs both reads the envelope once.
+func ParseSidecarHash(data []byte) (*Statement, [32]byte, error) {
 	env, payload, err := openEnvelope(data, dsse.InTotoPayloadType)
 	if err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
 	var st Statement
 	if err := strictUnmarshal(payload, &st, statementKeys); err != nil {
-		return nil, fmt.Errorf("statement: %w", err)
+		return nil, [32]byte{}, fmt.Errorf("statement: %w", err)
 	}
 	if err := checkSignature(env, payload, st.Predicate.Attester.Key); err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
 	if err := st.Validate(); err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
-	return &st, nil
+	return &st, sha256.Sum256(payload), nil
 }
 
 // openEnvelope reads a DSSE envelope strictly and returns it with its decoded payload. The
@@ -173,14 +180,14 @@ func EvaluateWithLog(p *Policy, dir string, m *Manifest, sidecars []Sidecar, fac
 	counted := map[string]bool{}
 	for _, sc := range sidecars {
 		r := SidecarReport{Name: sc.Name}
-		st, err := ParseSidecar(sc.Data)
+		st, hash, err := ParseSidecarHash(sc.Data)
 		if err != nil {
 			r.Err = err
 			rep.Sidecars = append(rep.Sidecars, r)
 			continue
 		}
 		r.Statement = st
-		r.PayloadHash, _ = PayloadHash(sc.Data) // cannot fail: ParseSidecar decoded the same envelope
+		r.PayloadHash = hash
 		key := st.Predicate.Attester.Key
 		r.Label, r.Trusted = p.Keys[key]
 		if f != nil {

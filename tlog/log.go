@@ -197,7 +197,7 @@ func Sizes(dir string) ([]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
-	var sizes []uint64
+	sizes := make([]uint64, 0, len(des))
 	for _, de := range des {
 		s, err := strconv.ParseUint(de.Name(), 10, 64)
 		if err != nil || strconv.FormatUint(s, 10) != de.Name() || !de.Type().IsRegular() {
@@ -219,9 +219,55 @@ func Sizes(dir string) ([]uint64, error) {
 
 // ReadCheckpoint parses checkpoints/<size> and checks its body names that size.
 func ReadCheckpoint(dir string, size uint64) (*Note, Checkpoint, error) {
-	data, err := readLogFile(dir, filepath.Join(checkpointsDir, strconv.FormatUint(size, 10)), maxNoteBytes)
+	cps, err := openCheckpoints(dir)
 	if err != nil {
 		return nil, Checkpoint{}, err
+	}
+	defer cps.Close()
+	return readCheckpoint(cps, size)
+}
+
+// openCheckpoints opens checkpoints/ as a root, once for a pass over many checkpoints. Opening
+// a file through it costs one handle, against several for readLogFile, which matters on
+// Windows, where every open is slow.
+func openCheckpoints(dir string) (*os.Root, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	fi, err := root.Lstat(checkpointsDir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s is a link or not a folder; refusing it", checkpointsDir)
+	}
+	return root.OpenRoot(checkpointsDir)
+}
+
+// readCheckpoint reads one checkpoint through cps. A link that leads out of checkpoints/ is
+// refused by the root. One that stays inside reaches another checkpoint, whose body names a
+// different size, which is refused below.
+func readCheckpoint(cps *os.Root, size uint64) (*Note, Checkpoint, error) {
+	f, err := cps.Open(strconv.FormatUint(size, 10))
+	if err != nil {
+		return nil, Checkpoint{}, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, Checkpoint{}, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, Checkpoint{}, fmt.Errorf("checkpoints/%d is not a regular file", size)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxNoteBytes+1))
+	if err != nil {
+		return nil, Checkpoint{}, err
+	}
+	if len(data) > maxNoteBytes {
+		return nil, Checkpoint{}, fmt.Errorf("checkpoints/%d is larger than %d bytes", size, maxNoteBytes)
 	}
 	n, err := ParseNote(data)
 	if err != nil {

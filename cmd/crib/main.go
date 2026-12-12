@@ -437,11 +437,7 @@ func logAdd(dir string, key crypto.Signer, paths []string) (int, tlog.Checkpoint
 			return 0, tlog.Checkpoint{}, fmt.Errorf("%s is larger than the %d MiB a log accepts", p, tlog.MaxDocBytes>>20)
 		}
 		// The log takes any validly signed document; trust is each reader's decision.
-		kind, _, _, err := readDoc(data)
-		if err != nil {
-			return 0, tlog.Checkpoint{}, fmt.Errorf("%s: %w", p, err)
-		}
-		h, err := attest.PayloadHash(data)
+		kind, _, _, h, err := readDoc(data)
 		if err != nil {
 			return 0, tlog.Checkpoint{}, fmt.Errorf("%s: %w", p, err)
 		}
@@ -630,14 +626,13 @@ func withdrawCmd(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		st, err := attest.ParseSidecar(data)
+		st, h, err := attest.ParseSidecarHash(data)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
 		if st.Predicate.Attester.Key != w.Key {
 			return fmt.Errorf("%s: signed by another key; you can only withdraw your own sidecars", p)
 		}
-		h, _ := attest.PayloadHash(data)
 		w.Sidecars = append(w.Sidecars, fmt.Sprintf("%x", h))
 	}
 	data, err := attest.SignWithdrawal(w, key)

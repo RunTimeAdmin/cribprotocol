@@ -61,11 +61,16 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 		return nil, fmt.Errorf("log has %d checkpoints for %d entries; there can be at most one per size", len(sizes), len(entries))
 	}
 	v := &View{Origin: origin, index: make(map[Hash]int, len(entries))}
+	cps, err := openCheckpoints(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer cps.Close()
 	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
 	var latestText string
 	var cpBytes int
 	for _, size := range sizes {
-		n, cp, err := ReadCheckpoint(dir, size)
+		n, cp, err := readCheckpoint(cps, size)
 		if err != nil {
 			return nil, err
 		}

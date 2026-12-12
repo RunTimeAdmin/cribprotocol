@@ -173,9 +173,14 @@ func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latest
 	if err != nil {
 		return 0, err
 	}
+	cps, err := openCheckpoints(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer cps.Close()
 	var last uint64
 	for _, size := range sizes {
-		n, _, err := ReadCheckpoint(dir, size)
+		n, _, err := readCheckpoint(cps, size)
 		if err != nil {
 			return 0, err
 		}
