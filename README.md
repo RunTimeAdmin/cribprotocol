@@ -74,7 +74,7 @@ go build ./cmd/crib
 go test ./...
 ```
 
-`testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it, a witness log, 20 checkpoint notes, 38 policies and 23 log folders. `scripts/xverify.py` checks the signature, log and policy answers with an implementation that shares no code with `crib`:
+`testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it, a witness log, 20 checkpoint notes, 38 policies and 24 log folders. `scripts/xverify.py` checks the signature, log and policy answers with an implementation that shares no code with `crib`:
 
 ```
 python -I scripts/xverify.py --vectors testdata/vectors/sidecars.json

@@ -130,6 +130,10 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 			}
 		}
 	}
+	if in.Now.Unix() <= 0 {
+		// As an unsigned time it would be billions of years ahead and pass every check below.
+		return cp, false, fmt.Errorf("the clock reads %s; a clock at or before 1970 is wrong; refusing to cosign", in.Now.UTC().Format(time.RFC3339))
+	}
 	now := uint64(in.Now.Unix())
 	// A cosignature earlier than one this witness already made would give entries a bound
 	// earlier than the truth, so a clock that went backwards stops the witness. The log holds
@@ -168,16 +172,19 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 	if err != nil {
 		return cp, false, err
 	}
-	first, ok := n.CosignedBy(in.Name, pub)
-	if ok {
-		// Already cosigned: keep that first cosignature, and refresh in fresh/<size>.
+	if _, ok := n.CosignedBy(in.Name, pub); ok {
+		// Already cosigned: keep that first cosignature, and refresh in fresh/<size>. A clock
+		// that has not moved is an error, so a stuck clock does not look like a refresh.
+		if now == last {
+			return cp, false, fmt.Errorf("the clock has not moved past this witness's last cosignature at %s; nothing refreshed", lastAt.Format(time.RFC3339))
+		}
 		refreshed = true
-		if err := refresh(in.Dir, cp, n, sig, pub, first, now); err != nil {
+		if err := refresh(in.Dir, cp, n, sig); err != nil {
 			return cp, false, err
 		}
 	} else {
 		place(n, sig)
-		if err := writeAtomic(checkpointPath(in.Dir, cp.Size), n.Bytes()); err != nil {
+		if err := writeAtomic(checkpointPath(in.Dir, cp.Size), n.Bytes(), 0o644); err != nil {
 			return cp, false, err
 		}
 	}
@@ -230,7 +237,7 @@ func resubmit(in CosignInput, st *LogState, old *Note, pub ed25519.PublicKey) er
 	if _, ok := old.CosignedBy(in.Name, pub); !ok {
 		return fmt.Errorf("the cosignature kept in the state file does not verify on checkpoint %d; refusing to cosign", st.Size)
 	}
-	return writeAtomic(checkpointPath(in.Dir, st.Size), old.Bytes())
+	return writeAtomic(checkpointPath(in.Dir, st.Size), old.Bytes(), 0o644)
 }
 
 // lockWitness stops two runs of one witness from cosigning at once. Each reads a checkpoint,
@@ -274,10 +281,15 @@ func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latest
 	}
 	defer cps.Close()
 	var last uint64
+	var cpBytes int
 	for _, size := range sizes {
 		n, _, err := readCheckpoint(cps, size)
 		if err != nil {
 			return 0, err
+		}
+		// The same cap as OpenView's: never cosign a log that readers must refuse.
+		if cpBytes += len(n.Bytes()); cpBytes > maxCheckpointBytes {
+			return 0, fmt.Errorf("checkpoints total more than %d MiB; refusing to cosign", maxCheckpointBytes>>20)
 		}
 		if t, ok := n.CosignedBy(name, pub); ok && t > last && !reset(t) {
 			last = t
@@ -293,9 +305,9 @@ func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latest
 
 // refresh puts sig, a cosignature of checkpoint n with the current time, into fresh/<size>:
 // a copy of the checkpoint's text and the log's own signature, plus each witness's newest
-// cosignature. Other witnesses' lines are kept. A clock that has not moved past the newest
-// cosignature writes nothing and is an error, so a stuck clock does not look like a refresh.
-func refresh(dir string, cp Checkpoint, n *Note, sig SigLine, pub ed25519.PublicKey, first, now uint64) error {
+// cosignature. Other witnesses' lines are kept. CosignLatest has already checked the time
+// against this witness's earlier ones.
+func refresh(dir string, cp Checkpoint, n *Note, sig SigLine) error {
 	if err := os.Mkdir(filepath.Join(dir, freshDir), 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
@@ -319,16 +331,8 @@ func refresh(dir string, cp Checkpoint, n *Note, sig SigLine, pub ed25519.Public
 			}
 		}
 	}
-	newest := first
-	if t, ok := f.CosignedBy(sig.Name, pub); ok && t > newest {
-		newest = t
-	}
-	if now <= newest {
-		return fmt.Errorf("the clock has not moved past this witness's last cosignature at %s; nothing refreshed",
-			time.Unix(int64(newest), 0).UTC().Format(time.RFC3339))
-	}
 	place(f, sig)
-	return writeAtomic(freshPath(dir, cp.Size), f.Bytes())
+	return writeAtomic(freshPath(dir, cp.Size), f.Bytes(), 0o644)
 }
 
 // ReadFresh reads fresh/<size>, the copy of checkpoint <size> that carries witnesses' refresh

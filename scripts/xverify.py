@@ -12,9 +12,10 @@ disagree about a vector, one of them is wrong.
     python -I scripts/xverify.py --vectors testdata/vectors/log.json
     python -I scripts/xverify.py --vectors testdata/vectors/notes.json
     python -I scripts/xverify.py --vectors testdata/vectors/policy.json
+    python -I scripts/xverify.py --vectors testdata/vectors/logs.json
 
 Exit 0 when every signature verifies or every vector agrees, 1 otherwise. For sidecars and
-withdrawals it checks signatures only, not the statement rules, files or trust.
+withdrawals it checks the signature and the key, not the statement rules, files or trust.
 """
 
 import base64
@@ -27,6 +28,9 @@ import unicodedata
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+
+MAX_SIDECAR_BYTES = 16 << 20  # crib's own cap on a sidecar given by hand
 
 
 def pae(payload_type: str, payload: bytes) -> bytes:
@@ -61,7 +65,14 @@ def signature_ok(data: bytes) -> tuple[bool, str]:
 
 def check(path: str) -> bool:
     with open(path, "rb") as f:
-        ok, why = signature_ok(f.read())
+        data = f.read(MAX_SIDECAR_BYTES + 1)
+    if len(data) > MAX_SIDECAR_BYTES:
+        ok, why = False, f"larger than {MAX_SIDECAR_BYTES} bytes"
+    else:
+        ok, why = signature_ok(data)
+        # Under a small-order key some signatures verify for every message (section 2).
+        if ok and not key_ok(why.removeprefix("signature ok, ")):
+            ok, why = False, "the key is not a canonical Ed25519 key, or has small order"
     print(f"{path}: {why}")
     return ok
 
@@ -150,6 +161,29 @@ def tree_hash(entries: list[bytes]) -> bytes:
     while k * 2 < len(entries):
         k *= 2
     return hashlib.sha256(b"\x01" + tree_hash(entries[:k]) + tree_hash(entries[k:])).digest()
+
+
+class TreeBuilder:
+    """tree_hash of a growing list, one leaf at a time: the roots of the complete subtrees so
+    far, largest first. Checking every checkpoint of a log takes one pass instead of one each."""
+
+    def __init__(self):
+        self.size, self.stack = 0, []
+
+    def add(self, entry: bytes):
+        h, n = hashlib.sha256(b"\x00" + entry).digest(), self.size
+        while n & 1:  # each trailing one bit is a complete subtree the new one pairs with
+            h, n = hashlib.sha256(b"\x01" + self.stack.pop() + h).digest(), n >> 1
+        self.stack.append(h)
+        self.size += 1
+
+    def root(self) -> bytes:
+        if not self.stack:
+            return hashlib.sha256(b"").digest()
+        h = self.stack[-1]
+        for left in reversed(self.stack[:-1]):
+            h = hashlib.sha256(b"\x01" + left + h).digest()
+        return h
 
 
 def name_ok(s: str) -> bool:
@@ -419,13 +453,17 @@ class Refused(Exception):
 # Section 7.1 limits: past any of them a reader refuses the log.
 MAX_ENTRIES, MAX_DOC_BYTES = 65536, 4 << 20
 MAX_PUBLISHED_BYTES, MAX_CHECKPOINT_BYTES = 256 << 20, 128 << 20
+MAX_NOTE_BYTES = 64 << 10  # crib's own cap on one checkpoint or fresh/ file
 
 
-def _read(path: str) -> bytes:
+def _read(path: str, limit: int) -> bytes:
     if os.path.islink(path) or not os.path.isfile(path):
         raise Refused(f"{path} is missing or not a regular file")
     with open(path, "rb") as f:
-        return f.read()
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise Refused(f"{path} is larger than {limit} bytes")
+    return data
 
 
 def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, bytes], now: int) -> dict:
@@ -434,7 +472,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     minutes after now (a witness whose clock is further ahead proves nothing) and no earlier than
     that witness's time on a smaller checkpoint (its clock went backwards), each trusted
     witness's freshness time on the latest checkpoint, and the withdrawals."""
-    raw = _read(os.path.join(folder, "entries.txt")).decode("ascii", "replace")
+    raw = _read(os.path.join(folder, "entries.txt"), MAX_ENTRIES * 65).decode("ascii", "replace")
     if raw and not raw.endswith("\n"):
         raise Refused("entries.txt does not end with a newline")
     entries = raw[:-1].split("\n") if raw else []
@@ -455,16 +493,20 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     if sum(os.lstat(os.path.join(cp_dir, n)).st_size for n in names) > MAX_CHECKPOINT_BYTES:
         raise Refused("checkpoints together are past the limit")
     covered_by = []  # (size, trusted witness -> cosignature time), sizes ascending
-    latest_text, latest_times = None, {}
+    latest_text, latest_times, tree = None, {}, TreeBuilder()
     for size in sorted(int(n) for n in names):
-        note = parse_note(_read(os.path.join(cp_dir, str(size))))
+        note = parse_note(_read(os.path.join(cp_dir, str(size)), MAX_NOTE_BYTES))
         cp = parse_checkpoint(note[0]) if note else None
         if (cp is None or cp[1] != size or cp[0] != origin or not signed_by(note, origin, log_pub)
-                or size > len(leaves) or tree_hash(leaves[:size]) != cp[2]):
+                or size > len(leaves)):
             raise Refused(f"checkpoint {size} is not a valid checkpoint of these entries by the log key")
+        while tree.size < size:
+            tree.add(leaves[tree.size])
+        if tree.root() != cp[2]:
+            raise Refused(f"checkpoint {size} does not match entries.txt")
         times = {w: t for w, pub in witnesses.items() if (t := cosigned_at(note, w, pub)) is not None}
-        covered_by.append((size, dict(times)))  # a copy: fresh/ updates latest_times later
-        latest_text, latest_times = note[0], times
+        covered_by.append((size, times))
+        latest_text, latest_times = note[0], {w: [t] for w, t in times.items()}
     if covered_by[-1][0] != len(leaves):
         raise Refused("entries no checkpoint covers")
 
@@ -473,13 +515,18 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         raise Refused("fresh is a symbolic link")
     fresh = os.path.join(folder, "fresh", str(covered_by[-1][0]))
     if os.path.lexists(fresh):
-        note = parse_note(_read(fresh))
+        note = parse_note(_read(fresh, MAX_NOTE_BYTES))
         if note is None or note[0] != latest_text:
             raise Refused("fresh/ for the latest checkpoint is not a copy of it")
         for w, pub in witnesses.items():
             t = cosigned_at(note, w, pub)
-            if t is not None and t > latest_times.get(w, -1):
-                latest_times[w] = t
+            if t is not None:
+                latest_times.setdefault(w, []).append(t)
+
+    # A link here could point at documents outside the log.
+    for k in ("sidecars", "withdrawals"):
+        if os.path.islink(os.path.join(folder, k)):
+            raise Refused(f"{k} is a symbolic link")
 
     kinds, by_key, by_pair, signers, published = [], set(), set(), {}, 0
     for e in entries:
@@ -491,7 +538,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         published += size
         if size > MAX_DOC_BYTES or published > MAX_PUBLISHED_BYTES:
             raise Refused(f"entry {e}: published documents are past the limit")
-        data = _read(path)
+        data = _read(path, MAX_DOC_BYTES)
         # shortcut: a published document is checked for its signature, type and payload hash, not
         # the section 2 rules (closed keys, duplicate keys, canonical base64) that make it a valid
         # sidecar or withdrawal; add them when a log vector carries a document that breaks one.
@@ -502,6 +549,8 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         if not ok or env.get("payloadType") != want or hashlib.sha256(payload).hexdigest() != e:
             raise Refused(f"entry {e}: published document is not a valid {found[0][:-1]} for it")
         doc = json.loads(payload)
+        if not key_ok(doc["key"] if found[0] == "withdrawals" else doc["predicate"]["attester"]["key"]):
+            raise Refused(f"entry {e}: signed by a key that is not canonical, or has small order")
         kinds.append(found[0][:-1])
         if found[0] == "withdrawals":
             if doc.get("all_by_key"):
@@ -525,7 +574,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         return min(times) if times else None
 
     return {"entries": entries, "kinds": kinds, "witnessed_at": [bound(i) for i in range(len(entries))],
-            "latest": latest_times, "by_key": by_key, "by_pair": by_pair, "signers": signers}
+            "latest": latest(latest_times, now), "latest_times": latest_times, "by_key": by_key, "by_pair": by_pair, "signers": signers}
 
 
 def withdrawn(log: dict, entry: str, key: str) -> bool:
@@ -533,10 +582,15 @@ def withdrawn(log: dict, entry: str, key: str) -> bool:
     return key in log["by_key"] or (entry, key) in log["by_pair"]
 
 
+def latest(times: dict[str, list[int]], now: int) -> dict[str, int]:
+    """Each witness's newest time on the latest checkpoint that is no more than 5 minutes ahead
+    of now (section 7.3). Times further ahead are left out; they do not hide the others."""
+    return {w: max(ok) for w, ts in times.items() if (ok := [t for t in ts if t <= now + 300])}
+
+
 def fresh_witnesses(log: dict, now: int, max_age: int) -> int:
-    """Trusted witnesses whose newest time on the latest checkpoint is within max_age, and no
-    more than 5 minutes ahead of now (section 7.3)."""
-    return sum(1 for t in log["latest"].values() if now - max_age <= t <= now + 300)
+    """Trusted witnesses whose newest such time is within max_age."""
+    return sum(1 for t in latest(log["latest_times"], now).values() if now - max_age <= t)
 
 
 def check_logs(index_path: str) -> bool:
@@ -575,7 +629,7 @@ def check_logs(index_path: str) -> bool:
                     problems.append(f"fresh at {fc['now']} max {fc['max_age_seconds']}s: {n}")
             for i, pc in enumerate(c.get("policy_checks", [])):
                 pol = parse_policy(pc["policy"])
-                docs = [unlogged] + [_read(os.path.join(dir_, "sidecars", e + ".crib.json")) for e in log["signers"]]
+                docs = [unlogged] + [_read(os.path.join(dir_, "sidecars", e + ".crib.json"), MAX_DOC_BYTES) for e in log["signers"]]
                 keys = counted_keys(pol, docs, manifest, log) if pol else set()
                 got = (sorted(names.get(k, k) for k in keys), len(keys) >= pol["threshold"] if pol else None)
                 if got != (pc["counted"], pc["met"]):

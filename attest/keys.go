@@ -70,12 +70,15 @@ func plainKeyFile(priv ed25519.PrivateKey) []byte {
 }
 
 // WriteKeyFile creates path, readable and writable by its owner only, and writes data to it. It
-// refuses to overwrite an existing file. The permissions are set before anything is written.
+// refuses to overwrite an existing file. The file never exists with wider permissions, not even
+// empty: a program that opened it in that moment could read the key written to it later.
 func WriteKeyFile(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := createOwnerOnly(path)
 	if err != nil {
 		return err
 	}
+	// Again by name: on Windows a drive without permissions (FAT, exFAT) ignores the ones given
+	// when the file was created, and only this step reports it.
 	if err := restrictToOwner(path); err != nil {
 		f.Close()
 		os.Remove(path)

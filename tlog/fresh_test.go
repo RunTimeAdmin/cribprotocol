@@ -40,7 +40,7 @@ func TestRefreshKeepsEarliestCosignature(t *testing.T) {
 	if inc := v.Lookup(entry("a"), testNow); !inc.Witnessed || inc.At.Unix() != 1000 {
 		t.Fatalf("time bound after refreshes: %+v, want the first cosignature at 1000", inc)
 	}
-	if got := v.Latest["witness-b"].Unix(); got != 5000 {
+	if got := v.Latest(testNow)["witness-b"].Unix(); got != 5000 {
 		t.Fatalf("freshness time %d, want the newest refresh at 5000", got)
 	}
 	if n := v.FreshWitnesses(time.Unix(5000, 0), time.Hour); n != 1 {
@@ -86,7 +86,7 @@ func TestRefreshThenGrowth(t *testing.T) {
 	if a, c := v.Lookup(entry("a"), testNow), v.Lookup(entry("c"), testNow); a.At.Unix() != 1000 || c.At.Unix() != 6000 {
 		t.Fatalf("bounds a=%v c=%v, want 1000 and 6000", a.At.Unix(), c.At.Unix())
 	}
-	if got := v.Latest["witness-b"].Unix(); got != 6000 {
+	if got := v.Latest(testNow)["witness-b"].Unix(); got != 6000 {
 		t.Fatalf("freshness %d, want 6000 from the new checkpoint", got)
 	}
 }
@@ -117,7 +117,7 @@ func TestFreshFileTampering(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := OpenView(l.dir, origin, pubOf(l.op), []Witness{{Name: "witness-b", Key: pubOf(l.witness)}})
-	if err != nil || v.Latest["witness-b"].Unix() != 7000 {
+	if err != nil || v.Latest(testNow)["witness-b"].Unix() != 7000 {
 		t.Fatalf("after the witness rebuilt it: %v", err)
 	}
 }

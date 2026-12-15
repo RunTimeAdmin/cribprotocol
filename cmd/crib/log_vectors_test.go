@@ -76,7 +76,7 @@ type lvCase struct {
 	// checkpoint, and every published document.
 	LogValid bool `json:"log_valid"`
 	// For valid logs: every entry in order, each trusted witness's freshness time on the latest
-	// checkpoint, and the published sidecars whose own key withdrew them.
+	// checkpoint (none when every one is more than 5 minutes after the reader's clock), and the published sidecars whose own key withdrew them.
 	Entries      []lvEntry         `json:"entries,omitzero"`
 	Latest       map[string]int64  `json:"latest,omitzero"`
 	Withdrawn    []string          `json:"withdrawn,omitzero"`
@@ -317,7 +317,8 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 			[]lvFreshCheck{
 				{Now: tW1ref + 60, MaxAgeSeconds: 3600, FreshWitnesses: 1},
 				{Now: tW1ref + 60, MaxAgeSeconds: 86400, FreshWitnesses: 2},
-				{Now: tW1ref - 600, MaxAgeSeconds: 86400, FreshWitnesses: 1}, // w1's newest time is 10 minutes ahead: proves nothing
+				{Now: tW1ref - 600, MaxAgeSeconds: 86400, FreshWitnesses: 2}, // w1's newest time is 10 minutes ahead and left out; its one on checkpoint 6 counts
+				{Now: tW1ref - 600, MaxAgeSeconds: 3600, FreshWitnesses: 0},  // and that one is over an hour old
 				{Now: tW1ref - 240, MaxAgeSeconds: 86400, FreshWitnesses: 2}, // 4 minutes ahead is within the allowed skew
 			}, policies),
 		valid("no-fresh", "without fresh/, freshness comes from cosignatures on the latest checkpoint",
@@ -328,7 +329,7 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 			"checkpoint 6 an hour ahead",
 			LogValid: true, Entries: []lvEntry{{h("a1"), "sidecar", nil}, {h("b1"), "sidecar", nil}, {h("wA"), "withdrawal", nil},
 				{h("c1"), "sidecar", nil}, {h("wC"), "withdrawal", nil}, {h("c2"), "sidecar", nil}},
-			Latest: map[string]int64{"w1": tW1ref, "w2": lvVerifyNow + 3600}, Withdrawn: withdrawn,
+			Latest: map[string]int64{"w1": tW1ref}, Withdrawn: withdrawn,
 			FreshChecks: []lvFreshCheck{{Now: lvVerifyNow, MaxAgeSeconds: 7 * 86400, FreshWitnesses: 1}},
 			files: with(map[string][]byte{
 				"checkpoints/3": cosignAs("w1", good["checkpoints/3"], 1<<63, 2),
@@ -338,6 +339,14 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 			"cosignature on checkpoint 3, so it sets no bound, and entries 0 to 2 keep w1's time on checkpoint 3",
 			with(map[string][]byte{"checkpoints/6": cosignAs("w1", good["checkpoints/6"], tW1cp3-47*3600, 2)}),
 			map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
+		{Dir: "witness-clock-ahead-recovered", Tests: "w1's clock was a day ahead when it cosigned checkpoint 6 and is right in " +
+			"fresh/6: the ahead time sets no bound and does not count for freshness, and the right one does",
+			LogValid: true, Entries: entries, Latest: map[string]int64{"w1": tW1ref, "w2": tW2cp6}, Withdrawn: withdrawn,
+			FreshChecks: []lvFreshCheck{
+				{Now: tW1ref + 60, MaxAgeSeconds: 3600, FreshWitnesses: 1},
+				{Now: tW1ref + 7200, MaxAgeSeconds: 3600, FreshWitnesses: 0},
+			},
+			files: with(map[string][]byte{"checkpoints/6": cosignAs("w1", good["checkpoints/6"], lvVerifyNow+86400, 2)})},
 		valid("old-fresh-ignored", "fresh/ files for older checkpoints are ignored, even unreadable ones",
 			with(map[string][]byte{"fresh/3": []byte("not a note\n")}), map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
 
@@ -391,7 +400,7 @@ func TestLogFolderVectors(t *testing.T) {
 	idx := lvIndex{
 		About: "Crib v0.1 log-folder vectors (sections 7 and 8). Each case is a log folder as a reader finds it, read with " +
 			"the origin, log key and trusted witnesses here (w3 also cosigns but is not trusted). Policy checks evaluate " +
-			"the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at is as seen by a " +
+			"the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at and latest is as seen by a " +
 			"reader whose clock reads now. Keys are derived as Ed25519 seed = " +
 			"SHA-256(\"crib test vector key log folder \" + name); anyone can derive them, so never trust them.",
 		Origin:    logVecOrigin,
@@ -467,7 +476,7 @@ func TestLogFolderVectors(t *testing.T) {
 			}
 		}
 		latest := map[string]int64{}
-		for w, at := range v.Latest {
+		for w, at := range v.Latest(time.Unix(lvVerifyNow, 0)) {
 			latest[w] = at.Unix()
 		}
 		if !mapsEqual(latest, c.Latest) {

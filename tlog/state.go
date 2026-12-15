@@ -30,9 +30,13 @@ type LogState struct {
 
 func formatLogKey(k ed25519.PublicKey) string { return "ed25519:" + hex.EncodeToString(k) }
 
+// maxStateBytes caps the state file. Each clock reset, which the operator confirms by hand, adds
+// about 60 bytes, so this is far more than one will ever hold.
+const maxStateBytes = 1 << 20
+
 // LoadState reads a state file. It returns nil, with no error, if there is none yet.
 func LoadState(path string) (*LogState, error) {
-	data, err := readLimited(path, 4096)
+	data, err := readLimited(path, maxStateBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -73,5 +77,5 @@ func SaveState(path, origin string, logKey ed25519.PublicKey, size uint64, root 
 
 func saveState(path string, st LogState) error {
 	data, _ := json.MarshalIndent(st, "", "  ")
-	return writeAtomic(path, append(data, '\n'))
+	return writeAtomic(path, append(data, '\n'), 0o600)
 }

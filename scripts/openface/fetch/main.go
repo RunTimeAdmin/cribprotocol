@@ -34,7 +34,18 @@ import (
 	ofmanifest "github.com/openface-ai/openface/pkg/manifest"
 )
 
-var client = &http.Client{Timeout: 30 * time.Minute}
+// client follows redirects (Hugging Face sends large files to its CDN), but never to plain HTTP.
+var client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: httpsOnly}
+
+func httpsOnly(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("refusing a redirect to %s://%s: not https", req.URL.Scheme, req.URL.Host)
+	}
+	if len(via) >= 10 { // net/http's own limit, which setting CheckRedirect turns off
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
 
 func main() {
 	repo := flag.String("repo", "Qwen/Qwen2.5-0.5B", "Hugging Face repo id in the OpenFace catalog")
