@@ -4,6 +4,7 @@ package attest
 
 import (
 	"os"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -17,6 +18,10 @@ func ownerOnlyACL() (*windows.ACL, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The trustee holds the SID as a plain number, which does not keep it in memory.
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	pin.Pin(user.User.Sid)
 	return windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 		AccessPermissions: windows.GENERIC_ALL,
 		AccessMode:        windows.SET_ACCESS,
@@ -55,6 +60,7 @@ func createOwnerOnly(path string) (*os.File, error) {
 	// The flags os.OpenFile uses for O_EXCL: never overwrite, and never create through a link.
 	h, err := windows.CreateFile(name, windows.GENERIC_WRITE, windows.FILE_SHARE_READ, &sa, windows.CREATE_NEW,
 		windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	runtime.KeepAlive(acl) // sd points at it through a pointer Windows wrote
 	if err != nil {
 		return fail(err)
 	}

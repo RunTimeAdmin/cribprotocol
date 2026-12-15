@@ -53,45 +53,9 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 	if err != nil {
 		return nil, err
 	}
-	sizes, err := Sizes(dir)
-	if err != nil {
-		return nil, err
-	}
-	if len(sizes) > len(entries)+1 {
-		return nil, fmt.Errorf("log has %d checkpoints for %d entries; there can be at most one per size", len(sizes), len(entries))
-	}
 	v := &View{Origin: origin, index: make(map[Hash]int, len(entries))}
-	cps, err := openCheckpoints(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer cps.Close()
-	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
 	var latestText string
-	var cpBytes int
-	for _, size := range sizes {
-		n, cp, err := readCheckpoint(cps, size)
-		if err != nil {
-			return nil, err
-		}
-		if cpBytes += len(n.Bytes()); cpBytes > maxCheckpointBytes {
-			return nil, fmt.Errorf("checkpoints total more than %d MiB", maxCheckpointBytes>>20)
-		}
-		if cp.Origin != origin {
-			return nil, fmt.Errorf("checkpoint %d has origin %q, your policy names %q", size, cp.Origin, origin)
-		}
-		if !n.SignedBy(origin, logKey) {
-			return nil, fmt.Errorf("checkpoint %d is not signed by the log key in your policy", size)
-		}
-		if size > uint64(len(entries)) {
-			return nil, fmt.Errorf("checkpoint %d is beyond the end of entries.txt", size)
-		}
-		for tree.size < size {
-			tree.add(entries[tree.size])
-		}
-		if tree.root() != cp.Root {
-			return nil, fmt.Errorf("checkpoint %d does not match entries.txt", size)
-		}
+	if _, err := checkCheckpoints(dir, origin, logKey, entries, func(size uint64, n *Note) {
 		wc := witnessedCheckpoint{size: size}
 		v.latest = map[string][]time.Time{} // sizes ascend: the last pass is the latest checkpoint
 		for _, w := range witnesses {
@@ -104,9 +68,8 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 		}
 		v.cps = append(v.cps, wc)
 		v.Size, latestText = size, n.Text
-	}
-	if v.Size != uint64(len(entries)) {
-		return nil, errors.New("entries.txt has entries no checkpoint covers")
+	}); err != nil {
+		return nil, err
 	}
 	// Refresh cosignatures on the latest checkpoint count toward freshness only. The time
 	// bound in Lookup comes from first cosignatures, in checkpoints/, which never move.
@@ -128,6 +91,59 @@ func OpenView(dir, origin string, logKey ed25519.PublicKey, witnesses []Witness)
 		}
 	}
 	return v, nil
+}
+
+// checkCheckpoints checks every checkpoint in dir against the log key and the entries, and
+// calls each with every good one, sizes ascending. Readers and witnesses share it, so a
+// witness refuses every checkpoint a reader would. It returns the checkpoints' total bytes.
+func checkCheckpoints(dir, origin string, logKey ed25519.PublicKey, entries []Hash, each func(size uint64, n *Note)) (int, error) {
+	sizes, err := Sizes(dir)
+	if err != nil {
+		return 0, err
+	}
+	if len(sizes) > len(entries)+1 {
+		return 0, fmt.Errorf("log has %d checkpoints for %d entries; there can be at most one per size", len(sizes), len(entries))
+	}
+	cps, err := openCheckpoints(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer cps.Close()
+	var tree treeBuilder // sizes ascend, so one pass over the entries checks every root
+	total := 0
+	for _, size := range sizes {
+		n, cp, err := readCheckpoint(cps, size)
+		if err != nil {
+			return 0, err
+		}
+		if total += len(n.Bytes()); total > maxCheckpointBytes {
+			return 0, errCheckpointBytes()
+		}
+		if cp.Origin != origin {
+			return 0, fmt.Errorf("checkpoint %d has origin %q, want %q", size, cp.Origin, origin)
+		}
+		if !n.SignedBy(origin, logKey) {
+			return 0, fmt.Errorf("checkpoint %d is not signed by the expected log key", size)
+		}
+		if size > uint64(len(entries)) {
+			return 0, fmt.Errorf("checkpoint %d is beyond the end of entries.txt", size)
+		}
+		for tree.size < size {
+			tree.add(entries[tree.size])
+		}
+		if tree.root() != cp.Root {
+			return 0, fmt.Errorf("checkpoint %d does not match entries.txt", size)
+		}
+		each(size, n)
+	}
+	if tree.size != uint64(len(entries)) {
+		return 0, errors.New("entries.txt has entries no checkpoint covers")
+	}
+	return total, nil
+}
+
+func errCheckpointBytes() error {
+	return fmt.Errorf("checkpoints total more than %d MiB", maxCheckpointBytes>>20)
 }
 
 // Lookup reports whether entry is in the log and the earliest trusted cosignature covering it.

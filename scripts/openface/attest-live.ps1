@@ -15,8 +15,8 @@
   3. sign: only the attester key, and no network. You type its passphrase at the prompt.
   4. log: only the log operator key, and no network. The sidecar must be signed by
      -AttesterPub and meet the policy before it is logged, because a log entry can never be
-     taken out. log add appends it to -LogDir, then verify finds it in the log and checks it
-     again.
+     taken out. log add appends it to a copy of the log, then verify finds it there and checks
+     it again. Only then do the new files go into -LogDir.
 
   Nothing is committed or pushed. Look at the log folder's changes, then commit and push them.
   To free the ~1 GB afterwards:
@@ -37,6 +37,32 @@ param(
 
 $ErrorActionPreference = 'Stop'
 function Stop-Run([string]$why) { Write-Host "attest-live: $why" -ForegroundColor Red; exit 2 }
+
+# Copies what log add made in $from into the log $to: entries.txt and new checkpoints and
+# documents, nothing else. A container wrote $from, so everything is checked before any copy.
+function Copy-NewLogFiles([string]$from, [string]$to) {
+    $new = @()
+    foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -Force) {
+        $rel = [IO.Path]::GetRelativePath($from, $f.FullName).Replace('\', '/')
+        if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Run "$rel in the new log is a link; $to is unchanged" }
+        if ($f.PSIsContainer) { continue }
+        if ($rel -cnotmatch '^(entries\.txt|checkpoints/(0|[1-9][0-9]*)|fresh/(0|[1-9][0-9]*)|(sidecars|withdrawals)/[0-9a-f]{64}\.crib\.json)\z') {
+            Stop-Run "unexpected file $rel in the new log; $to is unchanged"
+        }
+        $dst = Join-Path $to $rel
+        if ($rel -cne 'entries.txt' -and (Test-Path -LiteralPath $dst)) {
+            if ((Get-FileHash -LiteralPath $dst).Hash -ne (Get-FileHash -LiteralPath $f.FullName).Hash) {
+                Stop-Run "the new log changes $rel, which log add never does; $to is unchanged"
+            }
+            continue
+        }
+        $new += , @($f.FullName, $dst)
+    }
+    foreach ($n in $new) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $n[1]) | Out-Null
+        Copy-Item -LiteralPath $n[0] -Destination $n[1]
+    }
+}
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $attester = Join-Path $KeyDir 'attester.key'
@@ -68,6 +94,7 @@ if (-not $Fetch) {
 $run = [guid]::NewGuid().ToString('N')
 $bin = "crib-bin-$run"
 $out = "crib-out-$run"
+$stage = Join-Path ([IO.Path]::GetTempPath()) "crib-log-$run"
 $code = 1
 try {
     Write-Host '== build'
@@ -97,19 +124,26 @@ try {
         $runImage sh /attest.sh sign
     if ($LASTEXITCODE -ne 0) { Stop-Run "signing failed (exit $LASTEXITCODE); nothing was logged" }
 
-    # The empty /log/.git keeps the container out of the clone's git settings and hooks, which
-    # git on this machine would run.
+    # The container gets a copy of the log's files, never the clone: whatever can write to .git
+    # can make git on this machine run programs.
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    foreach ($n in 'entries.txt', 'checkpoints', 'fresh', 'sidecars', 'withdrawals') {
+        $src = Join-Path $LogDir $n
+        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $stage -Recurse }
+    }
     docker @offline -v "${out}:/out:ro" `
         --mount "type=bind,src=$logKey,dst=/keys/log-operator.key,readonly" `
-        --mount "type=bind,src=$LogDir,dst=/log" --tmpfs /log/.git `
+        --mount "type=bind,src=$stage,dst=/log" `
         $runImage sh /attest.sh log
     $code = $LASTEXITCODE
+    if ($code -eq 0) { Copy-NewLogFiles $stage $LogDir }
 } finally {
     $ErrorActionPreference = 'Continue'
     docker volume rm -f $bin $out 2>$null | Out-Null
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 if ($code -eq 0) {
     Write-Host "attest-live: logged and verified; review, then commit and push $LogDir" -ForegroundColor Green
     git -C $LogDir status --short
-} else { Write-Host "attest-live: failed (exit $code); check $LogDir for changes before trying again" -ForegroundColor Red }
+} else { Write-Host "attest-live: failed (exit $code); $LogDir is unchanged" -ForegroundColor Red }
 exit $code

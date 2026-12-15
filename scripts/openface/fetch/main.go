@@ -80,6 +80,11 @@ func run(repo, out string) error {
 	if !validRepo(repo) {
 		return fmt.Errorf("repo %q is not org/name", repo)
 	}
+	// The report says the files in out passed every check. An older one must not outlive the
+	// files it was about: if this run stops halfway, there is no report.
+	if err := os.Remove(filepath.Join(out, "report.txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	var report strings.Builder
 	say := func(format string, a ...any) {
 		line := attest.Clean(fmt.Sprintf(format, a...))

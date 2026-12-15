@@ -81,18 +81,26 @@ func TestClockWasAheadInRefreshRecovers(t *testing.T) {
 	}
 }
 
-// A clock at or before 1970 must not be signed: as an unsigned time it is billions of years ahead.
-func TestWitnessRefusesClockBefore1970(t *testing.T) {
+// The other tests in this package use times just after 1970, for short numbers.
+var realMinClock = minWitnessClock
+
+func init() { minWitnessClock = time.Unix(1, 0) }
+
+// A clock before any crib log must not be signed. On a first run nothing else catches a dead
+// clock, and before 1970 an unsigned time wraps to one billions of years ahead.
+func TestWitnessRefusesClockBeforeAnyLog(t *testing.T) {
+	defer func(old time.Time) { minWitnessClock = old }(minWitnessClock)
+	minWitnessClock = realMinClock
 	l := newLog(t, "a")
-	for _, at := range []int64{0, -1, -100} {
-		if _, err := l.cosign(at); err == nil || !strings.Contains(err.Error(), "1970") {
+	for _, at := range []int64{-100, -1, 0, 60, realMinClock.Unix() - 1} {
+		if _, err := l.cosign(at); err == nil || !strings.Contains(err.Error(), "before any crib log") {
 			t.Fatalf("cosign at %d: %v, want a refusal", at, err)
 		}
 	}
 	if st, err := LoadState(l.state); st != nil || err != nil {
 		t.Fatalf("a refused run wrote state %+v (%v)", st, err)
 	}
-	if _, err := l.cosign(5000); err != nil {
+	if _, err := l.cosign(realMinClock.Unix()); err != nil {
 		t.Fatalf("cosign with a right clock afterwards: %v", err)
 	}
 }
@@ -107,9 +115,123 @@ func TestWitnessRefusesPastCheckpointLimit(t *testing.T) {
 	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "checkpoints total") {
 		t.Fatalf("cosigned a log past the checkpoint limit: %v", err)
 	}
+	// Just under the cap until this witness adds its own line.
+	total := 0
+	for _, size := range []uint64{0, 1, 2, 3} {
+		n, _, err := ReadCheckpoint(l.dir, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += len(n.Bytes())
+	}
+	maxCheckpointBytes = total + 10
+	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "checkpoints total") {
+		t.Fatalf("cosigned past the checkpoint limit with its own line: %v", err)
+	}
 	maxCheckpointBytes = 1 << 20
 	if _, err := l.cosign(5000); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// wantReadable fails unless a reader accepts the log.
+func wantReadable(t *testing.T, l *testLog) {
+	t.Helper()
+	if _, err := OpenView(l.dir, origin, pubOf(l.op), nil); err != nil {
+		t.Fatalf("readers refuse the log: %v", err)
+	}
+}
+
+// pad adds junk signature lines to the note at path until it has total lines.
+func pad(t *testing.T, path string, total int) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := ParseNote(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(n.Sigs); i < total; i++ {
+		n.Sigs = append(n.Sigs, SigLine{Name: fmt.Sprintf("junk-%d", i), Blob: make([]byte, 72)})
+	}
+	if err := os.WriteFile(path, n.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Signature lines are unsigned, so a relay can fill a checkpoint with junk up to the limit. The
+// witness must not write the line that makes the log unreadable for everyone.
+func TestWitnessNeverMakesNoteUnreadable(t *testing.T) {
+	l := newLog(t, "a")
+	cp := checkpointPath(l.dir, 1)
+	clean, _ := os.ReadFile(cp)
+	pad(t, cp, maxSigLines)
+	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "too many signatures") {
+		t.Fatalf("cosigned a full checkpoint: %v", err)
+	}
+	wantReadable(t, l)
+	if err := os.WriteFile(cp, clean, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int64{5000, 6000} {
+		if _, err := l.cosign(at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// In fresh/ nothing needs keeping, so a full file without this witness's line is rebuilt.
+	if err := os.WriteFile(freshPath(l.dir, 1), clean, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pad(t, freshPath(l.dir, 1), maxSigLines)
+	if _, err := l.cosign(7000); err != nil {
+		t.Fatalf("refresh with a full fresh/ file: %v", err)
+	}
+	wantReadable(t, l)
+}
+
+// An older checkpoint the log key signed over other entries is proof of a fork: readers refuse
+// the log, so the witness must too.
+func TestWitnessRefusesForkedOlderCheckpoint(t *testing.T) {
+	l := newLog(t, "a")
+	l.add(t, "b")
+	forked, err := signCheckpoint(Checkpoint{Origin: origin, Size: 1, Root: TreeHash([]Hash{entry("other")})}, l.op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(checkpointPath(l.dir, 1), forked.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "checkpoint 1 does not match entries.txt") {
+		t.Fatalf("cosigned over a forked checkpoint: %v", err)
+	}
+}
+
+// Readers refuse a log with a damaged fresh/ file, so a first cosignature repairs it as a
+// refresh does. A file where the folder belongs is refused on every system.
+func TestFirstCosignatureRepairsFresh(t *testing.T) {
+	l := newLog(t, "a")
+	if err := os.Mkdir(filepath.Join(l.dir, freshDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(freshPath(l.dir, 1), []byte("junk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, err := l.cosign(5000); err != nil || refreshed {
+		t.Fatalf("refreshed=%v err=%v", refreshed, err)
+	}
+	wantReadable(t, l)
+
+	l = newLog(t, "a")
+	if err := os.WriteFile(filepath.Join(l.dir, freshDir), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenView(l.dir, origin, pubOf(l.op), nil); err == nil || !strings.Contains(err.Error(), "not a folder") {
+		t.Fatalf("a file named fresh: %v, want a refusal", err)
+	}
+	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "not a folder") {
+		t.Fatalf("cosign with a file named fresh: %v, want a refusal", err)
 	}
 }
 

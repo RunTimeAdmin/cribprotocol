@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import unicodedata
 
@@ -38,43 +39,46 @@ def pae(payload_type: str, payload: bytes) -> bytes:
     return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)
 
 
-def signature_ok(data: bytes) -> tuple[bool, str]:
-    """True when the envelope has exactly one signature and it verifies over the PAE of the
-    decoded payload with the ed25519 key named in the payload. Deliberately lenient about
-    everything else (JSON strictness, base64 padding bits), so it answers one question only."""
+def signed_key(data: bytes) -> tuple[str | None, str]:
+    """The key that signed, and a message. The key is None unless the envelope has exactly one
+    signature and it verifies over the PAE of the decoded payload with the ed25519 key the
+    payload names. Deliberately lenient about everything else (JSON strictness, base64 padding
+    bits), so it answers one question only. Callers must credit a document to this key, never
+    to one they read from the payload themselves."""
     try:
         dec = json.JSONDecoder()
         env, _ = dec.raw_decode(data.decode("utf-8"))
         payload = base64.b64decode(env["payload"], validate=True)
         statement, _ = dec.raw_decode(payload.decode("utf-8", "surrogateescape"))
-        # Sidecars name the key at predicate.attester.key, withdrawals at key.
-        key = statement["key"] if "key" in statement else statement["predicate"]["attester"]["key"]
+        # Sidecars name the key at predicate.attester.key, withdrawals at key. A sidecar with a
+        # stray top-level "key" must not be checked against that one.
+        key = statement["predicate"]["attester"]["key"] if "predicate" in statement else statement["key"]
         if not key.startswith("ed25519:"):
-            return False, "not an ed25519 key"
+            return None, "not an ed25519 key"
         pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(key[len("ed25519:"):]))
         if len(env["signatures"]) != 1:
-            return False, "expected one signature"
+            return None, "expected one signature"
         sig = base64.b64decode(env["signatures"][0]["sig"], validate=True)
         pub.verify(sig, pae(env["payloadType"], payload))
     except InvalidSignature:
-        return False, "BAD signature"
+        return None, "BAD signature"
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
-        return False, f"unreadable: {type(e).__name__}"
-    return True, f"signature ok, {key}"
+        return None, f"unreadable: {type(e).__name__}"
+    return key, f"signature ok, {key}"
 
 
 def check(path: str) -> bool:
     with open(path, "rb") as f:
         data = f.read(MAX_SIDECAR_BYTES + 1)
     if len(data) > MAX_SIDECAR_BYTES:
-        ok, why = False, f"larger than {MAX_SIDECAR_BYTES} bytes"
+        key, why = None, f"larger than {MAX_SIDECAR_BYTES} bytes"
     else:
-        ok, why = signature_ok(data)
+        key, why = signed_key(data)
         # Under a small-order key some signatures verify for every message (section 2).
-        if ok and not key_ok(why.removeprefix("signature ok, ")):
-            ok, why = False, "the key is not a canonical Ed25519 key, or has small order"
+        if key and not key_ok(key):
+            key, why = None, "the key is not a canonical Ed25519 key, or has small order"
     print(f"{path}: {why}")
-    return ok
+    return key is not None
 
 
 def check_vectors(index_path: str) -> bool:
@@ -85,7 +89,8 @@ def check_vectors(index_path: str) -> bool:
     bad = 0
     for v in index["vectors"]:
         with open(os.path.join(folder, v["file"]), "rb") as f:
-            ok, why = signature_ok(f.read())
+            key, why = signed_key(f.read())
+        ok = key is not None
         if ok != v["signature_valid"]:
             bad += 1
             print(f"DISAGREE {v['file']}: index says {v['signature_valid']}, python says {ok} ({why})")
@@ -200,8 +205,13 @@ def canonical_b64(s: str) -> bytes | None:
     return b if base64.b64encode(b).decode() == s else None
 
 
+MAX_NOTE_BYTES, MAX_SIG_LINES = 64 << 10, 100  # section 7.1
+
+
 def parse_note(data: bytes):
     """Returns (text, [(name, keyhash, blob)]) or None."""
+    if len(data) > MAX_NOTE_BYTES:
+        return None
     try:
         s = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -221,6 +231,8 @@ def parse_note(data: bytes):
         if not name_ok(name) or raw is None or len(raw) < 5:
             return None
         sigs.append((name, raw[:4], raw[4:]))
+    if len(sigs) > MAX_SIG_LINES:
+        return None
     return text, sigs
 
 
@@ -391,17 +403,16 @@ def counted_keys(pol, sidecars: list[bytes], manifest, log=None) -> set[str]:
     files = {f["path"]: f["sha256"] for f in manifest["files"]}
     counted = set()
     for data in sidecars:
-        ok, _ = signature_ok(data)
-        if not ok:
+        key, _ = signed_key(data)
+        if not key:
             continue
         payload = base64.b64decode(json.loads(data)["payload"])
         st = json.loads(payload)
         pred = st["predicate"]
         if log is not None:
             h = hashlib.sha256(payload).hexdigest()
-            if withdrawn(log, h, pred["attester"]["key"]) or (pol["require_log"] and h not in log["entries"]):
+            if withdrawn(log, h, key) or (pol["require_log"] and h not in log["entries"]):
                 continue
-        key = pred["attester"]["key"]
         subjects = {s["name"]: s["digest"]["sha256"] for s in st["subject"]}
         archive = pred.get("archive") or {}
         same_archive = all(archive.get(a) in (None, manifest.get(m))
@@ -453,7 +464,14 @@ class Refused(Exception):
 # Section 7.1 limits: past any of them a reader refuses the log.
 MAX_ENTRIES, MAX_DOC_BYTES = 65536, 4 << 20
 MAX_PUBLISHED_BYTES, MAX_CHECKPOINT_BYTES = 256 << 20, 128 << 20
-MAX_NOTE_BYTES = 64 << 10  # crib's own cap on one checkpoint or fresh/ file
+
+
+def _is_folder(path: str) -> bool:
+    """A real folder: not a file, a symbolic link or a Windows junction, any of which could
+    lead outside the log."""
+    st = os.lstat(path)
+    junction = getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    return stat.S_ISDIR(st.st_mode) and not junction
 
 
 def _read(path: str, limit: int) -> bytes:
@@ -483,7 +501,7 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
     leaves = [bytes.fromhex(e) for e in entries]
 
     cp_dir = os.path.join(folder, "checkpoints")
-    if os.path.islink(cp_dir) or not os.path.isdir(cp_dir):
+    if not os.path.lexists(cp_dir) or not _is_folder(cp_dir):
         raise Refused("no checkpoints folder")
     names = os.listdir(cp_dir)
     if not names or any(not re.fullmatch(r"0|[1-9][0-9]*", n) for n in names):
@@ -511,8 +529,11 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         raise Refused("entries no checkpoint covers")
 
     # fresh/ only for the latest checkpoint, and only for freshness.
-    if os.path.islink(os.path.join(folder, "fresh")):
-        raise Refused("fresh is a symbolic link")
+    # The document folders are checked here too: a link could point at documents outside the log.
+    for k in ("fresh", "sidecars", "withdrawals"):
+        p = os.path.join(folder, k)
+        if os.path.lexists(p) and not _is_folder(p):
+            raise Refused(f"{k} is a link or not a folder")
     fresh = os.path.join(folder, "fresh", str(covered_by[-1][0]))
     if os.path.lexists(fresh):
         note = parse_note(_read(fresh, MAX_NOTE_BYTES))
@@ -522,11 +543,6 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
             t = cosigned_at(note, w, pub)
             if t is not None:
                 latest_times.setdefault(w, []).append(t)
-
-    # A link here could point at documents outside the log.
-    for k in ("sidecars", "withdrawals"):
-        if os.path.islink(os.path.join(folder, k)):
-            raise Refused(f"{k} is a symbolic link")
 
     kinds, by_key, by_pair, signers, published = [], set(), set(), {}, 0
     for e in entries:
@@ -542,22 +558,20 @@ def read_log(folder: str, origin: str, log_pub: bytes, witnesses: dict[str, byte
         # shortcut: a published document is checked for its signature, type and payload hash, not
         # the section 2 rules (closed keys, duplicate keys, canonical base64) that make it a valid
         # sidecar or withdrawal; add them when a log vector carries a document that breaks one.
-        ok, _ = signature_ok(data)
-        env = json.loads(data) if ok else {}
+        key, _ = signed_key(data)
+        env = json.loads(data) if key else {}
         payload = base64.b64decode(env.get("payload", ""))
         want = SIDECAR_TYPE if found[0] == "sidecars" else WITHDRAWAL_TYPE
-        if not ok or env.get("payloadType") != want or hashlib.sha256(payload).hexdigest() != e:
+        if not key or not key_ok(key) or env.get("payloadType") != want or hashlib.sha256(payload).hexdigest() != e:
             raise Refused(f"entry {e}: published document is not a valid {found[0][:-1]} for it")
         doc = json.loads(payload)
-        if not key_ok(doc["key"] if found[0] == "withdrawals" else doc["predicate"]["attester"]["key"]):
-            raise Refused(f"entry {e}: signed by a key that is not canonical, or has small order")
         kinds.append(found[0][:-1])
         if found[0] == "withdrawals":
             if doc.get("all_by_key"):
-                by_key.add(doc["key"])
-            by_pair.update((h, doc["key"]) for h in doc.get("sidecars", []))
+                by_key.add(key)
+            by_pair.update((h, key) for h in doc.get("sidecars", []))
         else:
-            signers[e] = doc["predicate"]["attester"]["key"]
+            signers[e] = key
 
     # Cosignatures that set a time bound: none more than 5 minutes after now, and none earlier
     # than the same witness's cosignature on a smaller checkpoint (its clock went backwards).

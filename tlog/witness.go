@@ -46,11 +46,18 @@ type CosignInput struct {
 // otherwise sign a time that, once it arrives, makes an old copy of the log look fresh.
 const maxClockJump = 48 * time.Hour
 
+// minWitnessClock is before the first crib log, so a clock earlier than this is wrong: a dead
+// clock battery usually reads 1970. It matters most on a witness's first run, when there is no
+// earlier cosignature to compare with. A variable so tests can use small times.
+var minWitnessClock = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // ClockReset records an operator's word that this witness's own cosignatures timed after
 // From and no later than To were made while its clock was ahead. The witness leaves them out
 // when it works out its last cosignature time. Verifiers need nothing: they skip a cosignature
 // more than 5 minutes ahead, and one earlier than the same witness's on a smaller checkpoint,
-// so cosigning again with the right clock can only make a bound later, never earlier.
+// so cosigning again with the right clock can only make a bound later, never earlier. It does
+// not cancel the ahead cosignatures: once their time arrives, a copy of the log kept from then
+// counts as fresh (SPEC 7.2).
 type ClockReset struct {
 	From uint64 `json:"from"`
 	To   uint64 `json:"to"`
@@ -130,9 +137,9 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 			}
 		}
 	}
-	if in.Now.Unix() <= 0 {
-		// As an unsigned time it would be billions of years ahead and pass every check below.
-		return cp, false, fmt.Errorf("the clock reads %s; a clock at or before 1970 is wrong; refusing to cosign", in.Now.UTC().Format(time.RFC3339))
+	if in.Now.Before(minWitnessClock) {
+		return cp, false, fmt.Errorf("the clock reads %s, before any crib log existed (%s), so it is wrong; refusing to cosign",
+			in.Now.UTC().Format(time.RFC3339), minWitnessClock.Format(time.DateOnly))
 	}
 	now := uint64(in.Now.Unix())
 	// A cosignature earlier than one this witness already made would give entries a bound
@@ -142,9 +149,9 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 	if st != nil {
 		resets = st.ClockResets
 	}
-	last, err := lastCosigned(in.Dir, in.Name, pub, cp.Size, n.Text, resets)
+	last, cpBytes, err := lastCosigned(in, pub, entries, cp.Size, n.Text, resets)
 	if err != nil {
-		return cp, false, err
+		return cp, false, fmt.Errorf("%w; refusing to cosign", err)
 	}
 	if st != nil && st.LastCosigned > last {
 		last = st.LastCosigned
@@ -183,14 +190,36 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 			return cp, false, err
 		}
 	} else {
+		// Readers refuse a log whose fresh/ file for this checkpoint is damaged, so rebuild it.
+		if _, err := ReadFresh(in.Dir, cp.Size, n.Text); err != nil {
+			if err := refresh(in.Dir, cp, n, sig); err != nil {
+				return cp, false, err
+			}
+		}
+		before := len(n.Bytes())
 		place(n, sig)
-		if err := writeAtomic(checkpointPath(in.Dir, cp.Size), n.Bytes(), 0o644); err != nil {
+		if cpBytes+len(n.Bytes())-before > maxCheckpointBytes {
+			return cp, false, fmt.Errorf("with this cosignature, %w; refusing to cosign", errCheckpointBytes())
+		}
+		if err := writeNote(checkpointPath(in.Dir, cp.Size), n); err != nil {
 			return cp, false, err
 		}
 	}
 	return cp, refreshed, saveState(in.StatePath, LogState{Origin: in.Origin, LogKey: formatLogKey(in.LogKey), Size: cp.Size,
 		Root: base64.StdEncoding.EncodeToString(cp.Root[:]), LastCosigned: now,
 		Cosignature: base64.StdEncoding.EncodeToString(ownLine(n, in.Name, pub).Blob), ClockResets: resets})
+}
+
+// writeNote replaces path with n, unless readers would refuse the result. Signature lines are
+// not signed, so anyone relaying the log can add junk ones, up to the limits ParseNote sets; one
+// more line would then make the log unreadable for everyone, this witness included.
+func writeNote(path string, n *Note) error {
+	data := n.Bytes()
+	if _, err := ParseNote(data); err != nil {
+		return fmt.Errorf("with this witness's line, %s/%s could not be read (%w); refusing to cosign. Remove the signature lines that belong to no known witness",
+			filepath.Base(filepath.Dir(path)), filepath.Base(path), err)
+	}
+	return writeAtomic(path, data, 0o644)
 }
 
 // place puts sig into n. Readers try only the first line matching a name and key hash, so a
@@ -237,7 +266,7 @@ func resubmit(in CosignInput, st *LogState, old *Note, pub ed25519.PublicKey) er
 	if _, ok := old.CosignedBy(in.Name, pub); !ok {
 		return fmt.Errorf("the cosignature kept in the state file does not verify on checkpoint %d; refusing to cosign", st.Size)
 	}
-	return writeAtomic(checkpointPath(in.Dir, st.Size), old.Bytes(), 0o644)
+	return writeNote(checkpointPath(in.Dir, st.Size), old)
 }
 
 // lockWitness stops two runs of one witness from cosigning at once. Each reads a checkpoint,
@@ -260,9 +289,12 @@ func lockWitness(statePath string) (release func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-// lastCosigned is the newest time among name's cosignatures in the log: on every checkpoint,
-// and in fresh/ for the latest one. Times inside a recorded clock reset are left out.
-func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latestText string, resets []ClockReset) (uint64, error) {
+// lastCosigned checks every checkpoint as a reader does, and returns the newest time among this
+// witness's cosignatures in the log (on every checkpoint, and in fresh/ for the latest one) and
+// the checkpoints' total bytes. Times inside a recorded clock reset are left out. An older
+// checkpoint the log key signed over other entries is proof of a forked log, so a witness that
+// skipped these checks would cosign right past it.
+func lastCosigned(in CosignInput, pub ed25519.PublicKey, entries []Hash, latest uint64, latestText string, resets []ClockReset) (last uint64, cpBytes int, err error) {
 	reset := func(t uint64) bool {
 		for _, r := range resets {
 			if t > r.From && t <= r.To {
@@ -271,36 +303,19 @@ func lastCosigned(dir, name string, pub ed25519.PublicKey, latest uint64, latest
 		}
 		return false
 	}
-	sizes, err := Sizes(dir)
-	if err != nil {
-		return 0, err
-	}
-	cps, err := openCheckpoints(dir)
-	if err != nil {
-		return 0, err
-	}
-	defer cps.Close()
-	var last uint64
-	var cpBytes int
-	for _, size := range sizes {
-		n, _, err := readCheckpoint(cps, size)
-		if err != nil {
-			return 0, err
-		}
-		// The same cap as OpenView's: never cosign a log that readers must refuse.
-		if cpBytes += len(n.Bytes()); cpBytes > maxCheckpointBytes {
-			return 0, fmt.Errorf("checkpoints total more than %d MiB; refusing to cosign", maxCheckpointBytes>>20)
-		}
-		if t, ok := n.CosignedBy(name, pub); ok && t > last && !reset(t) {
+	count := func(n *Note) {
+		if t, ok := n.CosignedBy(in.Name, pub); ok && t > last && !reset(t) {
 			last = t
 		}
 	}
-	if f, err := ReadFresh(dir, latest, latestText); err == nil && f != nil {
-		if t, ok := f.CosignedBy(name, pub); ok && t > last && !reset(t) {
-			last = t
-		}
+	if cpBytes, err = checkCheckpoints(in.Dir, in.Origin, in.LogKey, entries, func(_ uint64, n *Note) { count(n) }); err != nil {
+		return 0, 0, err
 	}
-	return last, nil
+	// A damaged fresh/ file is rebuilt, not an error.
+	if f, err := ReadFresh(in.Dir, latest, latestText); err == nil && f != nil {
+		count(f)
+	}
+	return last, cpBytes, nil
 }
 
 // refresh puts sig, a cosignature of checkpoint n with the current time, into fresh/<size>:
@@ -312,10 +327,13 @@ func refresh(dir string, cp Checkpoint, n *Note, sig SigLine) error {
 		return err
 	}
 	// A link here could point the write anywhere: refuse it, never write through it.
-	for _, p := range []string{filepath.Join(dir, freshDir), freshPath(dir, cp.Size)} {
-		if err := refuseSymlink(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if fi, err := os.Lstat(filepath.Join(dir, freshDir)); err != nil {
+		return err
+	} else if !fi.IsDir() {
+		return fmt.Errorf("%s is a link or not a folder; refusing it", freshDir)
+	}
+	if err := refuseSymlink(freshPath(dir, cp.Size)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	f, err := ReadFresh(dir, cp.Size, n.Text)
 	if err != nil {
@@ -323,26 +341,35 @@ func refresh(dir string, cp Checkpoint, n *Note, sig SigLine) error {
 		// the witness; readers would refuse it anyway.
 		f = nil
 	}
+	if f != nil {
+		place(f, sig)
+		if _, err := ParseNote(f.Bytes()); err != nil {
+			f = nil // full of junk lines: rebuild, and other witnesses add theirs again next run
+		}
+	}
 	if f == nil {
 		f = &Note{Text: n.Text}
 		for _, s := range n.Sigs {
 			if s.Name == cp.Origin {
 				f.Sigs = append(f.Sigs, s)
+				break // the line readers check; any more under the log's name are junk
 			}
 		}
+		place(f, sig)
 	}
-	place(f, sig)
-	return writeAtomic(freshPath(dir, cp.Size), f.Bytes(), 0o644)
+	return writeNote(freshPath(dir, cp.Size), f)
 }
 
 // ReadFresh reads fresh/<size>, the copy of checkpoint <size> that carries witnesses' refresh
 // cosignatures. It returns nil if there is none. Its text must be exactly the checkpoint's
 // text, so a cosignature in it is a cosignature of that checkpoint.
 func ReadFresh(dir string, size uint64, text string) (*Note, error) {
-	if err := refuseSymlink(filepath.Join(dir, freshDir)); errors.Is(err, os.ErrNotExist) {
+	if fi, err := os.Lstat(filepath.Join(dir, freshDir)); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
+	} else if !fi.IsDir() { // checked here, since Windows and Linux report a file in a path differently
+		return nil, fmt.Errorf("%s is a link or not a folder; refusing it", freshDir)
 	}
 	p := freshPath(dir, size)
 	if err := refuseSymlink(p); errors.Is(err, os.ErrNotExist) {

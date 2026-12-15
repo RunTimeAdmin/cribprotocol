@@ -347,8 +347,9 @@ func readLogFile(dir, rel string, max int64) ([]byte, error) {
 }
 
 // writeAtomic replaces path with data via a temp file in the same folder, so a crash never
-// leaves half a file. os.Rename replaces the target on Windows too. The file gets mode perm: the
-// temp file starts at 0600, which would stop a web server from reading a log it serves.
+// leaves half a file. os.Rename replaces the target on Windows too. The temp file
+// starts at 0600, which would stop a web server from reading a log it serves, so any other perm
+// is set on it. A drive that has no modes (FAT) may refuse that, and has nothing to fix.
 func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -356,8 +357,8 @@ func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
-	if err == nil {
-		err = f.Chmod(perm)
+	if err == nil && perm != 0o600 {
+		_ = f.Chmod(perm)
 	}
 	if err != nil {
 		f.Close()

@@ -3,7 +3,7 @@
 # network, after fetch has filled /work with m.json, art/, manifest-digest.txt and report.txt.
 #
 #   sign  holds only the attester key: signs, and leaves the sidecar in /out.
-#   log   holds only the log operator key and the published log (/log): checks the sidecar
+#   log   holds only the log operator key and a copy of the log (/log): checks the sidecar
 #         against the policy, adds it, and checks it again from the log.
 #
 # /work, /bin-crib and the key are read-only. Order matters because a log entry can never be
@@ -21,6 +21,10 @@ sign() {
     exit 2
   fi
   DIGEST=$(tr -d '\n' < "$W/manifest-digest.txt")
+  if ! grep -qxF "openface  canonical digest $DIGEST" "$W/report.txt"; then
+    echo "attest-live: the fetch report is about another manifest; run again with -Fetch" >&2
+    exit 2
+  fi
   UPSTREAM=$(grep '^upstream  all ' "$W/report.txt" | sed 's/^upstream  //')
 
   echo "== sign with the attester key"
