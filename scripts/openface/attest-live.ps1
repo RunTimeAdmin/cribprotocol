@@ -5,16 +5,18 @@
 
 .DESCRIPTION
   Like step5.ps1, but with the real keys instead of throwaway ones, and into the real log.
-  Everything runs in throwaway golang containers. Model files stay on the Docker volume
-  crib-attest, never on the host disk, and nothing is loaded or executed from them.
+  Everything runs in throwaway containers, from images pinned by digest. Model files stay on
+  the Docker volume crib-attest, never on the host disk, and nothing is loaded or executed
+  from them.
 
-  1. fetch (skipped if already done, unless -Fetch): as in step5.ps1.
-  2. sign and log, in one interactive container:
-     - the attester key and the log operator key are mounted read-only, one file each, and
-       you type their passphrases at the container's prompts;
-     - the sidecar must be signed by -AttesterPub and meet the policy before it is logged,
-       because a log entry can never be taken out;
-     - log add appends it to -LogDir, then verify finds it in the log and checks it again.
+  1. build: compiles crib (and the fetch tool, if step 2 runs) with an empty module cache, so
+     go.sum checks every dependency. No keys and no model files.
+  2. fetch (skipped if already done, unless -Fetch): as in step5.ps1. Network, but no keys.
+  3. sign: only the attester key, and no network. You type its passphrase at the prompt.
+  4. log: only the log operator key, and no network. The sidecar must be signed by
+     -AttesterPub and meet the policy before it is logged, because a log entry can never be
+     taken out. log add appends it to -LogDir, then verify finds it in the log and checks it
+     again.
 
   Nothing is committed or pushed. Look at the log folder's changes, then commit and push them.
   To free the ~1 GB afterwards:
@@ -49,33 +51,65 @@ git -C $LogDir pull --ff-only --quiet
 if ($LASTEXITCODE -ne 0) { Stop-Run "could not bring $LogDir up to date" }
 if (git -C $LogDir status --porcelain) { Stop-Run "$LogDir has uncommitted changes; commit or discard them first" }
 
-$image = 'golang:1.27-alpine'
-$common = @('run', '--rm', '-v', "${repo}:/src:ro", '-v', 'crib-gomod:/go/pkg/mod', '-v', 'crib-attest:/work')
+# The tags are for people; Docker goes by the digest. To update, take the new digest from
+#   docker buildx imagetools inspect golang:1.27-alpine
+$goImage = 'golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1'
+$runImage = 'alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc'
 
 $done = $false
 if (-not $Fetch) {
     $ErrorActionPreference = 'Continue'
-    docker run --rm -v crib-attest:/work alpine:3 grep -q '^upstream  all ' /work/report.txt 2>$null
+    docker run --rm --network none -v crib-attest:/work:ro $runImage grep -q '^upstream  all ' /work/report.txt 2>$null
     $done = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = 'Stop'
 }
-if (-not $done) {
-    Write-Host '== fetch (about 1 GB)'
-    docker @common $image sh -c 'cd /src/scripts/openface/fetch && go build -o /tmp/fetch . && /tmp/fetch -repo Qwen/Qwen2.5-0.5B -out /work'
-    if ($LASTEXITCODE -ne 0) { Stop-Run 'fetch failed' }
-} else {
-    Write-Host '== fetch already done (use -Fetch to redo it)'
-}
 
-docker @common -it `
-    --mount "type=bind,src=$attester,dst=/keys/attester.key,readonly" `
-    --mount "type=bind,src=$logKey,dst=/keys/log-operator.key,readonly" `
-    --mount "type=bind,src=$LogDir,dst=/log" `
-    -e "ORIGIN=$Origin" -e "ATTESTER_PUB=$AttesterPub" -e "LOG_PUB=$LogPub" `
-    $image sh /src/scripts/openface/attest-in-container.sh
-$code = $LASTEXITCODE
+# This run's own volumes: the programs, and the sidecar on its way from sign to log.
+$run = [guid]::NewGuid().ToString('N')
+$bin = "crib-bin-$run"
+$out = "crib-out-$run"
+$code = 1
+try {
+    Write-Host '== build'
+    $build = 'cd /src && go build -trimpath -o /out/crib ./cmd/crib'
+    if (-not $done) { $build += ' && cd scripts/openface/fetch && go build -trimpath -o /out/fetch .' }
+    docker run --rm -v "${repo}:/src:ro" -v "${bin}:/out" -e CGO_ENABLED=0 $goImage sh -c $build
+    if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' }
+
+    if (-not $done) {
+        Write-Host '== fetch (about 1 GB)'
+        docker run --rm --read-only --tmpfs /tmp -v "${bin}:/bin-crib:ro" -v crib-attest:/work `
+            $runImage /bin-crib/fetch -repo Qwen/Qwen2.5-0.5B -out /work
+        if ($LASTEXITCODE -ne 0) { Stop-Run 'fetch failed' }
+    } else {
+        Write-Host '== fetch already done (use -Fetch to redo it)'
+    }
+
+    # What sign and log share: no network, nothing writable but /tmp, /out and (for log) /log.
+    $offline = @('run', '--rm', '-it', '--network', 'none', '--read-only', '--tmpfs', '/tmp',
+        '--security-opt', 'no-new-privileges',
+        '-v', "${bin}:/bin-crib:ro", '-v', 'crib-attest:/work:ro',
+        '--mount', "type=bind,src=$(Join-Path $PSScriptRoot 'attest-in-container.sh'),dst=/attest.sh,readonly",
+        '-e', "ORIGIN=$Origin", '-e', "ATTESTER_PUB=$AttesterPub", '-e', "LOG_PUB=$LogPub")
+
+    docker @offline -v "${out}:/out" `
+        --mount "type=bind,src=$attester,dst=/keys/attester.key,readonly" `
+        $runImage sh /attest.sh sign
+    if ($LASTEXITCODE -ne 0) { Stop-Run "signing failed (exit $LASTEXITCODE); nothing was logged" }
+
+    # The empty /log/.git keeps the container out of the clone's git settings and hooks, which
+    # git on this machine would run.
+    docker @offline -v "${out}:/out:ro" `
+        --mount "type=bind,src=$logKey,dst=/keys/log-operator.key,readonly" `
+        --mount "type=bind,src=$LogDir,dst=/log" --tmpfs /log/.git `
+        $runImage sh /attest.sh log
+    $code = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = 'Continue'
+    docker volume rm -f $bin $out 2>$null | Out-Null
+}
 if ($code -eq 0) {
     Write-Host "attest-live: logged and verified; review, then commit and push $LogDir" -ForegroundColor Green
     git -C $LogDir status --short
-} else { Write-Host "attest-live: failed (exit $code)" -ForegroundColor Red }
+} else { Write-Host "attest-live: failed (exit $code); check $LogDir for changes before trying again" -ForegroundColor Red }
 exit $code
