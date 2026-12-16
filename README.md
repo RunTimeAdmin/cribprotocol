@@ -100,6 +100,7 @@ crib withdraw --key <file> --out <file> [--reason <text>] (--all | <sidecar>...)
 
 crib log init   --dir <log folder> --origin <name> --key <file>
 crib log add    --dir <log folder> --key <file> <sidecar or withdrawal>...
+crib log send   --dir <log folder> --origin <name> --log-key ed25519:<hex> --witnesses <file>
 crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
                     --name <witness name> --key <file> --state <file>
                     [--clock-checked <time>] [--resubmit]
@@ -121,6 +122,16 @@ require-log
 ```
 
 `verify` exits 0 when the policy is met, 1 when it is not, and 2 on bad input.
+
+### Public witnesses
+
+`crib log send` asks public witness services, the kind listed at [witness-network.org](https://witness-network.org/), to cosign the log's latest checkpoint. It writes the answers that verify into the log folder, ready to commit, and prints the policy line for each witness. It needs no private key. The witnesses file has one line per witness, with the verifier key and submission URL from its own page:
+
+```
+witness.example/w1+<8 hex>+<base64> https://witness.example/w1
+```
+
+Each witness's operator must add your log first. `log send` prints the log's verifier key to give them. Push a checkpoint before you send it: once a witness has cosigned one, the log can never go back. Anyone who can read a checkpoint can send it, so treat one as final from the moment it is public, even in an open pull request. Send each new checkpoint as soon as it is pushed, and once a day when the log has not grown. Do not let `log-fresh` pass on public witnesses alone: until they are sent a newer checkpoint, anyone can have them refresh an old copy. What such a witness proves, and what it does not, is in [SPEC 7.2](docs/SPEC.md#72-witness-rules).
 
 ### Keys
 

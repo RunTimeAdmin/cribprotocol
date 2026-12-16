@@ -77,7 +77,7 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 	if !ValidName(in.Name) {
 		return cp, false, errors.New("witness name must be non-empty with no spaces, '+' or control characters")
 	}
-	release, err := lockWitness(in.StatePath)
+	release, err := lockBeside(in.StatePath)
 	if err != nil {
 		return cp, false, err
 	}
@@ -189,25 +189,29 @@ func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
 		if err := refresh(in.Dir, cp, n, sig); err != nil {
 			return cp, false, err
 		}
-	} else {
-		// Readers refuse a log whose fresh/ file for this checkpoint is damaged, so rebuild it.
-		if _, err := ReadFresh(in.Dir, cp.Size, n.Text); err != nil {
-			if err := refresh(in.Dir, cp, n, sig); err != nil {
-				return cp, false, err
-			}
-		}
-		before := len(n.Bytes())
-		place(n, sig)
-		if cpBytes+len(n.Bytes())-before > maxCheckpointBytes {
-			return cp, false, fmt.Errorf("with this cosignature, %w; refusing to cosign", errCheckpointBytes())
-		}
-		if err := writeNote(checkpointPath(in.Dir, cp.Size), n); err != nil {
-			return cp, false, err
-		}
+	} else if err := putFirst(in.Dir, cp, n, sig, cpBytes); err != nil {
+		return cp, false, err
 	}
 	return cp, refreshed, saveState(in.StatePath, LogState{Origin: in.Origin, LogKey: formatLogKey(in.LogKey), Size: cp.Size,
 		Root: base64.StdEncoding.EncodeToString(cp.Root[:]), LastCosigned: now,
 		Cosignature: base64.StdEncoding.EncodeToString(ownLine(n, in.Name, pub).Blob), ClockResets: resets})
+}
+
+// putFirst writes sig, a witness's first cosignature of checkpoint n, into checkpoints/<size>.
+// cpBytes is what the log's checkpoints total without it.
+func putFirst(dir string, cp Checkpoint, n *Note, sig SigLine, cpBytes int) error {
+	// Readers refuse a log whose fresh/ file for this checkpoint is damaged, so rebuild it.
+	if _, err := ReadFresh(dir, cp.Size, n.Text); err != nil {
+		if err := refresh(dir, cp, n, sig); err != nil {
+			return err
+		}
+	}
+	before := len(n.Bytes())
+	place(n, sig)
+	if cpBytes+len(n.Bytes())-before > maxCheckpointBytes {
+		return fmt.Errorf("with this cosignature, %w; refusing to cosign", errCheckpointBytes())
+	}
+	return writeNote(checkpointPath(dir, cp.Size), n)
 }
 
 // writeNote replaces path with n, unless readers would refuse the result. Signature lines are
@@ -269,18 +273,18 @@ func resubmit(in CosignInput, st *LogState, old *Note, pub ed25519.PublicKey) er
 	return writeNote(checkpointPath(in.Dir, st.Size), old)
 }
 
-// lockWitness stops two runs of one witness from cosigning at once. Each reads a checkpoint,
+// lockBeside takes the lock file path.lock. It stops two runs of one witness from cosigning at once. Each reads a checkpoint,
 // adds its line and rewrites the file, so the later write would drop the earlier one's line,
 // and with it the earliest time bound. The lock sits beside the state file, never in the log.
 // Different witnesses each work in their own copy of the log, so they need no shared lock.
-func lockWitness(statePath string) (release func(), err error) {
-	f, err := os.OpenFile(statePath+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+func lockBeside(path string) (release func(), err error) {
+	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	ok, err := tryLock(f)
 	if err == nil && !ok {
-		err = fmt.Errorf("another run of this witness holds %s.lock; try again when it finishes", statePath)
+		err = fmt.Errorf("another run holds %s.lock; try again when it finishes", path)
 	}
 	if err != nil {
 		f.Close()

@@ -2,7 +2,7 @@
 // Merkle tree over them (RFC 6962 hashing), checkpoints in the C2SP tlog-checkpoint and
 // signed-note formats, and witness cosignatures in the C2SP tlog-cosignature format.
 //
-// shortcut: witnesses re-read the whole entry list instead of using consistency proofs; move to C2SP tlog-tiles and proofs when the log outgrows a git repo.
+// shortcut: Crib's own witnesses re-read the whole entry list; only network witnesses get consistency proofs. Move all to C2SP tlog-tiles and proofs when the log outgrows a git repo.
 package tlog
 
 import "crypto/sha256"
@@ -60,6 +60,38 @@ func TreeHash(entries []Hash) Hash {
 		leaves[i] = leafHash(entries[i][:])
 	}
 	return rootOf(leaves)
+}
+
+// consistencyProof proves that the tree over entries extends the tree over the first old of
+// them (RFC 6962, section 2.1.2). It is empty when old is 0 or every entry.
+func consistencyProof(entries []Hash, old uint64) []Hash {
+	if old == 0 || old >= uint64(len(entries)) {
+		return nil
+	}
+	leaves := make([]Hash, len(entries))
+	for i := range entries {
+		leaves[i] = leafHash(entries[i][:])
+	}
+	return subProof(leaves, int(old), true)
+}
+
+// subProof is RFC 6962's SUBPROOF(m, D[n], b): whole says the verifier already holds the root
+// of these leaves' first m, because they are the whole old tree.
+func subProof(leaves []Hash, m int, whole bool) []Hash {
+	if m == len(leaves) {
+		if whole {
+			return nil
+		}
+		return []Hash{rootOf(leaves)}
+	}
+	k := 1
+	for k<<1 < len(leaves) {
+		k <<= 1
+	}
+	if m <= k {
+		return append(subProof(leaves[:k], m, whole), rootOf(leaves[k:]))
+	}
+	return append(subProof(leaves[k:], m-k, false), rootOf(leaves[:k]))
 }
 
 // treeBuilder computes RFC 6962 roots of a growing list in one pass: it keeps the roots of
