@@ -28,6 +28,7 @@ const usage = `crib %s: signed attestations for content-addressed archives
 
   crib log init   --dir <log folder> --origin <name> --key <file>
   crib log add    --dir <log folder> --key <file> <sidecar or withdrawal>...
+  crib log send   --dir <log folder> --origin <name> --log-key ed25519:<hex> --witnesses <file>
   crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
                       --name <witness name> --key <file> --state <file>
                       [--clock-checked <time>] [--resubmit]
@@ -375,8 +376,11 @@ func describeInclusion(v *tlog.View, inc tlog.Inclusion) string {
 }
 
 func logCmd(args []string, stdout io.Writer) error {
+	if len(args) > 0 && args[0] == "send" {
+		return logSend(args[1:], stdout)
+	}
 	if len(args) == 0 || (args[0] != "init" && args[0] != "add") {
-		return errors.New("log needs init or add")
+		return errors.New("log needs init, add or send")
 	}
 	fs := flag.NewFlagSet("log "+args[0], flag.ContinueOnError)
 	dir := fs.String("dir", "", "log folder")

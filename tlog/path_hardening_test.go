@@ -11,11 +11,11 @@ import (
 // so a second run refuses while the first holds the lock (third review, S-5).
 func TestWitnessRefusesSecondRunAtOnce(t *testing.T) {
 	l := newLog(t, "a")
-	release, err := lockWitness(l.state)
+	release, err := lockBeside(l.state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "another run of this witness") {
+	if _, err := l.cosign(5000); err == nil || !strings.Contains(err.Error(), "another run holds") {
 		t.Fatalf("cosigned while another run held the lock: %v", err)
 	}
 	release()

@@ -210,6 +210,7 @@ Crib never stores or redistributes weights. `license.read` records a person's re
 
 ### Who runs witnesses
 - The prototype runs a witness on a second machine. Later, an existing public witness network that cosigns C2SP checkpoints could count for Crib. Its current operators and onboarding need checking before relying on it.
+- Checked 2026-12-15: [witness-network.org](https://witness-network.org/) has a testing and a staging list, no production list yet, and takes requests by email. Its witnesses cosign in the format Crib already reads. Built: `crib log send` asks them (SPEC 7.2). No crib log is on a list yet.
 
 ### Check vocabulary
 - The seven v0 types are a guess. Expect changes after the first real attestations.
