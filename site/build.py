@@ -59,7 +59,8 @@ def md_page(index_html, source, page, title, description, note):
         head[head.index('<meta name="description"'):head.index(">", head.index('<meta name="description"')) + 1],
         f'<meta name="description" content="{description}">')
     header = rest[:rest.index("<main")]
-    header = header.replace('href="#how"', 'href="./#how"').replace('href="#limits"', 'href="./#limits"')
+    for part in ("how", "compare", "limits"):
+        header = header.replace(f'href="#{part}"', f'href="./#{part}"')
     footer = rest[rest.index('<footer class="site">'):]
     note = (f'<p class="note">{note}Source: '
             f'<a href="https://github.com/RunTimeAdmin/cribprotocol/blob/main/{source}">{source}</a>.</p>')

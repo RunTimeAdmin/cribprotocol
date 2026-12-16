@@ -130,6 +130,7 @@ section:last-child { border-bottom: 0; }
 .facts { display: grid; grid-template-columns: 6rem 1fr; gap: 0.9rem 1.5rem; margin: 1.25rem 0 0; }
 .facts dt { font-family: var(--serif); font-weight: 700; }
 .facts dd { margin: 0; }
+.asks { grid-template-columns: 9rem 1fr; }
 @media (max-width: 34rem) {
   .facts { grid-template-columns: 1fr; gap: 0.15rem; }
   .facts dd { margin-bottom: 0.9rem; }

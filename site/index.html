@@ -25,6 +25,7 @@
   <a class="mark" href="./">Crib</a>
   <nav aria-label="Site">
     <a href="#how">How it works</a>
+    <a href="#compare">Compared</a>
     <a href="#limits">Limits</a>
     <a href="spec.html">Spec</a>
     <a href="keys.html">Keys</a>
@@ -74,6 +75,20 @@ require-check license.read</code></pre>
   <h2>Taking it back</h2>
   <p>An attester who got something wrong signs a withdrawal naming the sidecar, or every sidecar a lost key signed, and logs it. Only the key that signed a sidecar can withdraw it.</p>
   <p>With <code>require-log</code> and <code>log-fresh</code> in your policy, you count only sidecars in the log, and you refuse a copy of the log too old to show recent withdrawals.</p>
+</section>
+
+<section id="compare">
+  <h2>How this differs from Sigstore and model signing</h2>
+  <p>The signing is not new. Crib uses the same DSSE envelope and in-toto statement as <a href="https://github.com/ossf/model-signing-spec">OpenSSF Model Signing</a>, and <a href="https://www.sigstore.dev/">Sigstore</a> can sign and log custom statements too. What differs is the question each one answers.</p>
+  <dl class="facts asks">
+    <dt>OpenSSF Model Signing</dt>
+    <dd><strong>Are these the files that were released?</strong> Whoever releases a model signs the hashes of its files, with a key, a certificate or a Sigstore identity.</dd>
+    <dt>Sigstore</dt>
+    <dd><strong>Who signed this?</strong> It ties a signature to an identity, such as an email address or a build job, and records it in a public log that outside witnesses cosign.</dd>
+    <dt>Crib</dt>
+    <dd><strong>What did other people check in these files?</strong> Each attester signs a list of named checks and how each one came out. Your policy says how many attesters must agree. One who got it wrong can take back their own note with a signed withdrawal.</dd>
+  </dl>
+  <p>If you only need to know that a model came from its publisher, use model signing. Crib is for what others found when they looked, and the two work side by side. Sigstore is also far more mature: Crib is a draft with one attester, a test log and no outside witness yet.</p>
 </section>
 
 <section id="limits">
