@@ -154,19 +154,28 @@ func sign(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
+	if err := writeNew(*out, data); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "signed %d files as %s\nwrote %s\n", len(st.Subject), st.Predicate.Attester.Key, *out)
 	return nil
+}
+
+// writeNew writes data to path, refusing to overwrite. A failed write leaves no partial file,
+// which would stop the next try with "file exists".
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(path) // created above, so a partial file is this call's own
+	}
+	return werr
 }
 
 func readManifest(path string) (*attest.Manifest, error) {
@@ -243,7 +252,7 @@ func verify(args []string, stdout io.Writer) (int, error) {
 		if err != nil {
 			return 2, fmt.Errorf("log: %w", err)
 		}
-		fmt.Fprintf(stdout, "%s\n\n", attest.Clean(describeFreshness(view)))
+		fmt.Fprintf(stdout, "%s\n\n", attest.Clean(describeFreshness(view, now)))
 		if pol.FreshCount > 0 {
 			if got := view.FreshWitnesses(now, pol.FreshMaxAge); got < pol.FreshCount {
 				return 2, fmt.Errorf("log: stale copy: the latest checkpoint has %d cosignature(s) from your witnesses newer than %s, your policy needs %d. Pull the log again, or wait for its witnesses to run",
@@ -338,16 +347,16 @@ func checkLogState(path string, pol *attest.Policy, v *tlog.View) (string, error
 }
 
 // describeFreshness says how current the log copy is, by its newest trusted cosignature.
-func describeFreshness(v *tlog.View) string {
+func describeFreshness(v *tlog.View, now time.Time) string {
 	var by string
 	var at time.Time
-	for name, t := range v.Latest {
+	for name, t := range v.Latest(now) {
 		if t.After(at) || (t.Equal(at) && name < by) {
 			by, at = name, t
 		}
 	}
 	if by == "" {
-		return fmt.Sprintf("log %s at checkpoint %d; no cosignature on it from a witness in your policy", v.Origin, v.Size)
+		return fmt.Sprintf("log %s at checkpoint %d; no usable cosignature on it from a witness in your policy", v.Origin, v.Size)
 	}
 	return fmt.Sprintf("log %s at checkpoint %d; newest cosignature from your witnesses: %s at %s",
 		v.Origin, v.Size, by, at.Format(time.RFC3339))
@@ -652,15 +661,7 @@ func withdrawCmd(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
+	if err := writeNew(*out, data); err != nil {
 		return err
 	}
 	what := fmt.Sprintf("%d sidecar(s)", len(w.Sidecars))

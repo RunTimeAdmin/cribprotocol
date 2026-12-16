@@ -73,7 +73,10 @@ func TestFreshnessWithFarFutureCosignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v.FreshWitnesses(time.Unix(3000, 0), time.Hour); got != 0 {
-		t.Fatalf("%d fresh witnesses, want 0: the witness's newest time is far in the future", got)
+	if got := v.FreshWitnesses(time.Unix(3000, 0), time.Hour); got != 1 {
+		t.Fatalf("%d fresh witnesses, want 1: the far-future time is left out, the refresh at 3000 counts", got)
+	}
+	if got := v.FreshWitnesses(time.Unix(3000, 0).Add(2*time.Hour), time.Hour); got != 0 {
+		t.Fatalf("%d fresh witnesses two hours later, want 0: the far-future time must not count", got)
 	}
 }

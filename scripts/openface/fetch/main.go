@@ -34,7 +34,18 @@ import (
 	ofmanifest "github.com/openface-ai/openface/pkg/manifest"
 )
 
-var client = &http.Client{Timeout: 30 * time.Minute}
+// client follows redirects (Hugging Face sends large files to its CDN), but never to plain HTTP.
+var client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: httpsOnly}
+
+func httpsOnly(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("refusing a redirect to %s://%s: not https", req.URL.Scheme, req.URL.Host)
+	}
+	if len(via) >= 10 { // net/http's own limit, which setting CheckRedirect turns off
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
 
 func main() {
 	repo := flag.String("repo", "Qwen/Qwen2.5-0.5B", "Hugging Face repo id in the OpenFace catalog")
@@ -68,6 +79,11 @@ func validRepo(repo string) bool {
 func run(repo, out string) error {
 	if !validRepo(repo) {
 		return fmt.Errorf("repo %q is not org/name", repo)
+	}
+	// The report says the files in out passed every check. An older one must not outlive the
+	// files it was about: if this run stops halfway, there is no report.
+	if err := os.Remove(filepath.Join(out, "report.txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	var report strings.Builder
 	say := func(format string, a ...any) {

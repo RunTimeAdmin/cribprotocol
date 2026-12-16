@@ -121,7 +121,7 @@ func Add(dir string, signer crypto.Signer, add []Hash) (added int, cp Checkpoint
 	if err != nil {
 		return 0, cp, err
 	}
-	if err := writeAtomic(filepath.Join(dir, entriesFile), []byte(b.String())); err != nil {
+	if err := writeAtomic(filepath.Join(dir, entriesFile), []byte(b.String()), 0o644); err != nil {
 		return 0, cp, err
 	}
 	return added, cp, writeNewCheckpoint(dir, cp.Size, signed)
@@ -347,14 +347,20 @@ func readLogFile(dir, rel string, max int64) ([]byte, error) {
 }
 
 // writeAtomic replaces path with data via a temp file in the same folder, so a crash never
-// leaves half a file. os.Rename replaces the target on Windows too.
-func writeAtomic(path string, data []byte) error {
+// leaves half a file. os.Rename replaces the target on Windows too. The temp file
+// starts at 0600, which would stop a web server from reading a log it serves, so any other perm
+// is set on it. A drive that has no modes (FAT) may refuse that, and has nothing to fix.
+func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
+	_, err = f.Write(data)
+	if err == nil && perm != 0o600 {
+		_ = f.Chmod(perm)
+	}
+	if err != nil {
 		f.Close()
 		os.Remove(tmp)
 		return err

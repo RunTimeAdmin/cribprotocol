@@ -3,6 +3,7 @@
 package attest
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,6 +22,28 @@ func TestRestrictToOwner(t *testing.T) {
 	if err := restrictToOwner(p); err != nil {
 		t.Fatal(err)
 	}
+	wantOwnerOnly(t, p)
+}
+
+// createOwnerOnly's file has that access list before anyone can write to it or call
+// restrictToOwner, and an existing file is refused, not replaced.
+func TestCreateOwnerOnly(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "file.txt")
+	f, err := createOwnerOnly(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wantOwnerOnly(t, p)
+	if _, err := createOwnerOnly(p); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("creating an existing file: %v, want ErrExist", err)
+	}
+}
+
+func wantOwnerOnly(t *testing.T, p string) {
+	t.Helper()
 	sd, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatal(err)

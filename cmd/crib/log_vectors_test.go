@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/RunTimeAdmin/cribprotocol/attest"
+	"github.com/RunTimeAdmin/cribprotocol/dsse"
 	"github.com/RunTimeAdmin/cribprotocol/tlog"
 )
 
@@ -76,7 +77,7 @@ type lvCase struct {
 	// checkpoint, and every published document.
 	LogValid bool `json:"log_valid"`
 	// For valid logs: every entry in order, each trusted witness's freshness time on the latest
-	// checkpoint, and the published sidecars whose own key withdrew them.
+	// checkpoint (none when every one is more than 5 minutes after the reader's clock), and the published sidecars whose own key withdrew them.
 	Entries      []lvEntry         `json:"entries,omitzero"`
 	Latest       map[string]int64  `json:"latest,omitzero"`
 	Withdrawn    []string          `json:"withdrawn,omitzero"`
@@ -311,13 +312,60 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		all = append(all, tlog.Hash(b))
 	}
 
+	// padded adds junk signature lines up to total. Lines are unsigned, so any relay can.
+	padded := func(cp []byte, total int) []byte {
+		n, err := tlog.ParseNote(cp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for len(n.Sigs) < total {
+			n.Sigs = append(n.Sigs, tlog.SigLine{Name: "junk", Blob: make([]byte, 72)})
+		}
+		return n.Bytes()
+	}
+	// impostor names carol as the attester, as her sidecar does, but has a second, top-level
+	// "key" naming mallory, who signed it.
+	impostor := func() []byte {
+		var env dsse.Envelope
+		if err := json.Unmarshal(docs["c1"], &env); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := dsse.DecodePayload(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload = append([]byte(`{"key":"`+lvPub("mallory")+`",`), payload[1:]...)
+		if env, err = dsse.Sign(lvKey("mallory"), lvPub("mallory"), dsse.InTotoPayloadType, payload); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.MarshalIndent(env, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(data, '\n')
+	}()
+	var impostorHash tlog.Hash
+	{
+		var env dsse.Envelope
+		if err := json.Unmarshal(impostor, &env); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := dsse.DecodePayload(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		impostorHash = sha256.Sum256(payload)
+	}
+	impostorHex := hex.EncodeToString(impostorHash[:])
+
 	cases := []lvCase{
 		valid("good", "the full log: withdrawals by own key only, an untrusted witness ignored, fresh/6 counted for freshness only",
 			good, map[string]int64{"w1": tW1ref, "w2": tW2cp6},
 			[]lvFreshCheck{
 				{Now: tW1ref + 60, MaxAgeSeconds: 3600, FreshWitnesses: 1},
 				{Now: tW1ref + 60, MaxAgeSeconds: 86400, FreshWitnesses: 2},
-				{Now: tW1ref - 600, MaxAgeSeconds: 86400, FreshWitnesses: 1}, // w1's newest time is 10 minutes ahead: proves nothing
+				{Now: tW1ref - 600, MaxAgeSeconds: 86400, FreshWitnesses: 2}, // w1's newest time is 10 minutes ahead and left out; its one on checkpoint 6 counts
+				{Now: tW1ref - 600, MaxAgeSeconds: 3600, FreshWitnesses: 0},  // and that one is over an hour old
 				{Now: tW1ref - 240, MaxAgeSeconds: 86400, FreshWitnesses: 2}, // 4 minutes ahead is within the allowed skew
 			}, policies),
 		valid("no-fresh", "without fresh/, freshness comes from cosignatures on the latest checkpoint",
@@ -328,7 +376,7 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 			"checkpoint 6 an hour ahead",
 			LogValid: true, Entries: []lvEntry{{h("a1"), "sidecar", nil}, {h("b1"), "sidecar", nil}, {h("wA"), "withdrawal", nil},
 				{h("c1"), "sidecar", nil}, {h("wC"), "withdrawal", nil}, {h("c2"), "sidecar", nil}},
-			Latest: map[string]int64{"w1": tW1ref, "w2": lvVerifyNow + 3600}, Withdrawn: withdrawn,
+			Latest: map[string]int64{"w1": tW1ref}, Withdrawn: withdrawn,
 			FreshChecks: []lvFreshCheck{{Now: lvVerifyNow, MaxAgeSeconds: 7 * 86400, FreshWitnesses: 1}},
 			files: with(map[string][]byte{
 				"checkpoints/3": cosignAs("w1", good["checkpoints/3"], 1<<63, 2),
@@ -338,6 +386,16 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 			"cosignature on checkpoint 3, so it sets no bound, and entries 0 to 2 keep w1's time on checkpoint 3",
 			with(map[string][]byte{"checkpoints/6": cosignAs("w1", good["checkpoints/6"], tW1cp3-47*3600, 2)}),
 			map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
+		{Dir: "witness-clock-ahead-recovered", Tests: "w1's clock was a day ahead when it cosigned checkpoint 6 and is right in " +
+			"fresh/6: the ahead time sets no bound and does not count for freshness, and the right one does",
+			LogValid: true, Entries: entries, Latest: map[string]int64{"w1": tW1ref, "w2": tW2cp6}, Withdrawn: withdrawn,
+			FreshChecks: []lvFreshCheck{
+				{Now: tW1ref + 60, MaxAgeSeconds: 3600, FreshWitnesses: 1},
+				{Now: tW1ref + 7200, MaxAgeSeconds: 3600, FreshWitnesses: 0},
+			},
+			files: with(map[string][]byte{"checkpoints/6": cosignAs("w1", good["checkpoints/6"], lvVerifyNow+86400, 2)})},
+		valid("checkpoint-100-lines", "a checkpoint may carry 100 signature lines, here 97 of them junk",
+			with(map[string][]byte{"checkpoints/6": padded(good["checkpoints/6"], 100)}), map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
 		valid("old-fresh-ignored", "fresh/ files for older checkpoints are ignored, even unreadable ones",
 			with(map[string][]byte{"fresh/3": []byte("not a note\n")}), map[string]int64{"w1": tW1ref, "w2": tW2cp6}, nil, nil),
 
@@ -360,6 +418,8 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 			map[string][]byte{"checkpoints/README": []byte("notes\n")}),
 		bad("checkpoints-missing", "a log with no checkpoints",
 			map[string][]byte{"checkpoints/0": nil, "checkpoints/3": nil, "checkpoints/6": nil}),
+		bad("checkpoint-101-lines", "a checkpoint with more than 100 signature lines",
+			map[string][]byte{"checkpoints/6": padded(good["checkpoints/6"], 101)}),
 		bad("fresh-wrong-text", "fresh/6 is a copy of checkpoint 3, not of checkpoint 6",
 			map[string][]byte{"fresh/6": good["checkpoints/3"]}),
 		bad("fresh-not-a-note", "fresh/6 exists but is not a signed note",
@@ -368,6 +428,10 @@ func lvCases(t *testing.T) ([]lvCase, map[string][]byte) {
 		bad("doc-in-both-folders", "an entry published as both a sidecar and a withdrawal", map[string][]byte{wd("a1"): docs["a1"]}),
 		bad("doc-wrong-folder", "a withdrawal published under sidecars/", map[string][]byte{wd("wA"): nil, side("wA"): docs["wA"]}),
 		bad("doc-hash-mismatch", "a published document whose payload hash is not its entry", map[string][]byte{side("a1"): docs["b1"]}),
+		bad("doc-second-key", "entry 6 is a sidecar naming carol as the attester, signed by mallory, whose key is in an extra top-level field: "+
+			"a reader that takes the key from there credits mallory's sidecar to carol",
+			map[string][]byte{"entries.txt": []byte(entriesTxt + impostorHex + "\n"), "sidecars/" + impostorHex + ".crib.json": impostor,
+				"checkpoints/7": signed(7, tlog.TreeHash(append(slices.Clone(all), impostorHash)), lvKey("log"))}),
 		bad("doc-bad-signature", "a published sidecar whose signature does not verify", map[string][]byte{side("a1"): flippedA1}),
 	}
 	shared := map[string][]byte{"unlogged.crib.json": lvSidecar(t, "dave", "")}
@@ -391,7 +455,7 @@ func TestLogFolderVectors(t *testing.T) {
 	idx := lvIndex{
 		About: "Crib v0.1 log-folder vectors (sections 7 and 8). Each case is a log folder as a reader finds it, read with " +
 			"the origin, log key and trusted witnesses here (w3 also cosigns but is not trusted). Policy checks evaluate " +
-			"the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at is as seen by a " +
+			"the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at and latest is as seen by a " +
 			"reader whose clock reads now. Keys are derived as Ed25519 seed = " +
 			"SHA-256(\"crib test vector key log folder \" + name); anyone can derive them, so never trust them.",
 		Origin:    logVecOrigin,
@@ -467,7 +531,7 @@ func TestLogFolderVectors(t *testing.T) {
 			}
 		}
 		latest := map[string]int64{}
-		for w, at := range v.Latest {
+		for w, at := range v.Latest(time.Unix(lvVerifyNow, 0)) {
 			latest[w] = at.Unix()
 		}
 		if !mapsEqual(latest, c.Latest) {

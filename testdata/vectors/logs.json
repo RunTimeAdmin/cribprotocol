@@ -1,5 +1,5 @@
 {
-  "about": "Crib v0.1 log-folder vectors (sections 7 and 8). Each case is a log folder as a reader finds it, read with the origin, log key and trusted witnesses here (w3 also cosigns but is not trusted). Policy checks evaluate the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at is as seen by a reader whose clock reads now. Keys are derived as Ed25519 seed = SHA-256(\"crib test vector key log folder \" + name); anyone can derive them, so never trust them.",
+  "about": "Crib v0.1 log-folder vectors (sections 7 and 8). Each case is a log folder as a reader finds it, read with the origin, log key and trusted witnesses here (w3 also cosigns but is not trusted). Policy checks evaluate the log's published sidecars plus unlogged.crib.json against manifest.json. Every witnessed_at and latest is as seen by a reader whose clock reads now. Keys are derived as Ed25519 seed = SHA-256(\"crib test vector key log folder \" + name); anyone can derive them, so never trust them.",
   "origin": "cribprotocol.com/log/folder-vector",
   "log_key": "ed25519:c02596a0de107fb02da775e3d97965b38f2d1185c145fdb7bfffebadf33fa504",
   "witnesses": {
@@ -75,7 +75,12 @@
         {
           "now": 1765509400,
           "max_age_seconds": 86400,
-          "fresh_witnesses": 1
+          "fresh_witnesses": 2
+        },
+        {
+          "now": 1765509400,
+          "max_age_seconds": 3600,
+          "fresh_witnesses": 0
         },
         {
           "now": 1765509760,
@@ -195,8 +200,7 @@
         }
       ],
       "latest": {
-        "w1": 1765510000,
-        "w2": 1765603600
+        "w1": 1765510000
       },
       "withdrawn": [
         "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
@@ -214,6 +218,110 @@
     {
       "dir": "witness-clock-backwards",
       "tests": "w1's clock went back 47 hours: its cosignature on checkpoint 6 is earlier than its cosignature on checkpoint 3, so it sets no bound, and entries 0 to 2 keep w1's time on checkpoint 3",
+      "log_valid": true,
+      "entries": [
+        {
+          "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "d3954c0a120b781d69ef1b4ca2038578c38162156a34d88dc7e1e07709c26ba5",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        }
+      ],
+      "latest": {
+        "w1": 1765510000,
+        "w2": 1765500200
+      },
+      "withdrawn": [
+        "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+        "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+        "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba"
+      ]
+    },
+    {
+      "dir": "witness-clock-ahead-recovered",
+      "tests": "w1's clock was a day ahead when it cosigned checkpoint 6 and is right in fresh/6: the ahead time sets no bound and does not count for freshness, and the right one does",
+      "log_valid": true,
+      "entries": [
+        {
+          "entry": "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "27d8a61fb72c1cf7aae720e8b6f54c6cf8874d457b2d8b460e83c5141a2ee40b",
+          "kind": "sidecar",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "3ca6c04c81ee2daa83eb8980ccef5681bb1938fbdc444c63a1e5e38e2b17fcac",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500100
+        },
+        {
+          "entry": "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "d3954c0a120b781d69ef1b4ca2038578c38162156a34d88dc7e1e07709c26ba5",
+          "kind": "withdrawal",
+          "witnessed_at": 1765500200
+        },
+        {
+          "entry": "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+          "kind": "sidecar",
+          "witnessed_at": 1765500200
+        }
+      ],
+      "latest": {
+        "w1": 1765510000,
+        "w2": 1765500200
+      },
+      "withdrawn": [
+        "232aa1d603af74432d3a4a9465564553ccf293f679a812b56c86904859a4171e",
+        "522f4d6383739bf97a7bb80e9d69d1f35d9091dddd4cf0ad37ec7d73372a628c",
+        "828dba8354303ac9c982ba3bf17f6a18c2c024f17348700f14def87fa1eff5ba"
+      ],
+      "fresh_checks": [
+        {
+          "now": 1765510060,
+          "max_age_seconds": 3600,
+          "fresh_witnesses": 1
+        },
+        {
+          "now": 1765517200,
+          "max_age_seconds": 3600,
+          "fresh_witnesses": 0
+        }
+      ]
+    },
+    {
+      "dir": "checkpoint-100-lines",
+      "tests": "a checkpoint may carry 100 signature lines, here 97 of them junk",
       "log_valid": true,
       "entries": [
         {
@@ -359,6 +467,11 @@
       "log_valid": false
     },
     {
+      "dir": "checkpoint-101-lines",
+      "tests": "a checkpoint with more than 100 signature lines",
+      "log_valid": false
+    },
+    {
       "dir": "fresh-wrong-text",
       "tests": "fresh/6 is a copy of checkpoint 3, not of checkpoint 6",
       "log_valid": false
@@ -386,6 +499,11 @@
     {
       "dir": "doc-hash-mismatch",
       "tests": "a published document whose payload hash is not its entry",
+      "log_valid": false
+    },
+    {
+      "dir": "doc-second-key",
+      "tests": "entry 6 is a sidecar naming carol as the attester, signed by mallory, whose key is in an extra top-level field: a reader that takes the key from there credits mallory's sidecar to carol",
       "log_valid": false
     },
     {
