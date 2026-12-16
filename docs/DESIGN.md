@@ -225,7 +225,7 @@ Crib never stores or redistributes weights. `license.read` records a person's re
 ## Alternatives considered
 
 - **Just use OpenFace's witness attestations.** They carry no checks, left the time unsigned before v0.3.5's v2 signature, live inside the manifest, and only OpenFace's two keys are pinned by default. Crib can sit alongside them. The upstream fix for the unsigned `signed_at` shipped in v0.3.5 (GHSA-fcjf-85w2-g7qf).
-- **Sigstore keyless (Fulcio + Rekor).** Mature and widely used, but identity comes from an OIDC certificate authority and the log has a single operator, which is the gatekeeper Crib avoids. Crib's use of in-toto and DSSE keeps the door open: an attester who wants Rekor can also upload there.
+- **Sigstore keyless (Fulcio + Rekor).** Mature and widely used, and its log now has outside witnesses, but identity comes from an OIDC certificate authority, which is the gatekeeper Crib avoids. Crib's use of in-toto and DSSE keeps the door open: an attester who wants Rekor can also upload there.
 - **OpenSSF Model Signing.** Aimed at the producer signing a model directory at release. Crib is for third parties checking after the fact. They complement each other; reuse its subject conventions where they line up (current spec status to be re-checked before phase 2).
 - **Custom JSON with JCS canonicalization.** Easier to read raw, but brings canonicalization bugs and no existing tooling. DSSE signs the bytes as sent, so there is nothing to canonicalize.
 - **Plain minisign or SSH signature over a text file.** Simplest, but no structure for checks or subjects. SSH keys may still be useful as an identity hint (open issue above).
