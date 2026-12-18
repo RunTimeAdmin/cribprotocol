@@ -16,8 +16,36 @@
   <a href="https://github.com/RunTimeAdmin/cribprotocol/actions/workflows/ci.yml"><img src="https://github.com/RunTimeAdmin/cribprotocol/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
+With Crib, anyone who inspects a model archive signs what they checked and how each check came out, and your policy decides whose word counts.
+
+OpenSSF Model Signing tells you the files are the ones the publisher released. Sigstore tells you who signed. Crib answers a third question: what did other people check in these files, and how did each check come out? It uses the same DSSE envelope and in-toto Statement as model signing. The new part is a signed list of named checks (`hashes.recomputed`, `upstream.matched`, `license.read`, `pickle.scanned`, `weights.loaded` and two more), each marked pass, fail or skipped, a threshold of independent attesters, and a signed withdrawal for the attester who got it wrong.
+
+The test log holds one real sidecar, on the OpenFace archive of `Qwen/Qwen2.5-0.5B`. Its attester recomputed all 10 file hashes and matched them to Hugging Face. It makes no claim about the licence. So the same sidecar meets one policy and fails another:
+
+```
+$ ./crib verify --policy policy.txt --manifest m.json --manifest-only --log crib-log
+  check     hashes.recomputed  pass    crib 0.1.0-dev 10 of 10 files match the manifest
+  check     upstream.matched   pass    all 10 files match huggingface.co at 060db6499f32 (1 by LFS sha256, 9 by git blob sha1)
+  counted   yes
+policy MET: 1 trusted attester(s) counted, 1 required
+
+# the same run with "require-check license.read" in policy.txt
+  MISSING   required check license.read (pass)
+  counted   no
+policy NOT MET: 0 trusted attester(s) counted, 1 required
+```
+
 > [!NOTE]
 > **v0.1 draft.** The tools work end to end: a real model archive is signed with the project's own key and sits in a public test log, which you can [check yourself](#try-it). But the format may still change, the only log is a test log with no outside witness yet, and nothing has had an outside audit. Don't rely on it for anything that matters yet.
+
+Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962) that witnesses can cosign, so the time a sidecar existed rests on more than the attester's clock. `crib verify` runs offline from one Go binary. The spec ships with 47 sidecar and 5 withdrawal test vectors, and a separate Python checker that shares no code with `crib` reaches the same answers on all of them.
+
+```sh
+git clone https://github.com/RunTimeAdmin/cribprotocol && cd cribprotocol
+go build ./cmd/crib && go test ./...
+```
+
+[Try it](#try-it) runs the check above against OpenFace's live manifest.
 
 ## Why
 
