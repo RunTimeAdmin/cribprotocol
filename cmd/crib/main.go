@@ -422,6 +422,12 @@ func logCmd(args []string, stdout io.Writer) error {
 // logAdd publishes each document in paths and appends its entry. It checks every document and
 // the log's limits before writing any, so a refused add leaves nothing behind.
 func logAdd(dir string, key crypto.Signer, paths []string) (int, tlog.Checkpoint, error) {
+	// Two adds at once would both sign a checkpoint over the same old entries: a forked log.
+	release, err := tlog.LockLog(dir)
+	if err != nil {
+		return 0, tlog.Checkpoint{}, err
+	}
+	defer release()
 	entries, err := tlog.ReadEntries(dir)
 	if err != nil {
 		return 0, tlog.Checkpoint{}, err

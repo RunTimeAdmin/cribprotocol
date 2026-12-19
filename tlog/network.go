@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -60,13 +59,8 @@ type SubmitResult struct {
 // checkpoints/<size>, later ones into fresh/<size>. It signs nothing. One witness failing does
 // not stop the others; err is for a log that must not be sent at all.
 func SubmitLatest(ctx context.Context, in SubmitInput) (cp Checkpoint, results []SubmitResult, err error) {
-	// Two runs on one folder would each rewrite a checkpoint and drop the other's line. The lock
-	// sits beside the folder, never in it.
-	abs, err := filepath.Abs(in.Dir)
-	if err != nil {
-		return cp, nil, err
-	}
-	release, err := lockBeside(abs)
+	// Two runs on one folder would each rewrite a checkpoint and drop the other's line.
+	release, err := LockLog(in.Dir)
 	if err != nil {
 		return cp, nil, err
 	}
@@ -265,14 +259,17 @@ func parseSize(reply []byte) (uint64, error) {
 }
 
 // ParseWitnessKey reads a witness's C2SP verifier key, <name>+<key id>+<key>, as witnesses
-// publish it. Only Ed25519 cosignature keys are accepted, the one kind crib verifies.
+// publish it. Only Ed25519 cosignature keys are accepted, the one kind crib verifies. It checks
+// the form, not the point: a caller that trusts the key also refuses non-canonical and
+// small-order points, as crib log send does with attest.ParsePublicKey.
 func ParseWitnessKey(s string) (Witness, error) {
 	f := strings.SplitN(s, "+", 3) // base64 may hold a '+', a name and a key ID never
 	if len(f) != 3 || !ValidName(f[0]) {
 		return Witness{}, errors.New("a verifier key looks like <name>+<8 hex>+<base64>")
 	}
 	raw, err := base64.StdEncoding.Strict().DecodeString(f[2])
-	if err != nil || len(raw) < 1 {
+	// The decoder skips CR and LF even in strict mode, so compare with the canonical spelling.
+	if err != nil || len(raw) < 1 || base64.StdEncoding.EncodeToString(raw) != f[2] {
 		return Witness{}, errors.New("the verifier key's last part is not base64")
 	}
 	if raw[0] != algCosignV1 || len(raw) != 1+ed25519.PublicKeySize {

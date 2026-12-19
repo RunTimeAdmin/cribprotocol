@@ -118,3 +118,26 @@ func TestLogAddRemovesDocumentsWhenAddFails(t *testing.T) {
 		t.Fatal("a refused add left its document in the log")
 	}
 }
+
+// Two adds at once would both sign a checkpoint over the same old entries, a forked log, so an
+// add refuses while another run holds the log's lock, and writes nothing.
+func TestLogAddRefusesWhileLocked(t *testing.T) {
+	w := newWorld(t)
+	doc := writeDocs(t, w.sign(key(t), ""))
+	release, err := tlog.LockLog(w.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := logState(t, w.log)
+	if _, _, err := logAdd(w.log, w.op, doc); err == nil || !strings.Contains(err.Error(), "another run holds") {
+		release()
+		t.Fatalf("added while another run held the lock: %v", err)
+	}
+	if logState(t, w.log) != before {
+		t.Fatal("a refused add wrote to the log")
+	}
+	release()
+	if added, _, err := logAdd(w.log, w.op, doc); err != nil || added != 1 {
+		t.Fatalf("add after the other run finished: %d, %v", added, err)
+	}
+}

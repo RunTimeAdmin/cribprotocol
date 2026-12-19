@@ -157,6 +157,7 @@ func run(repo, out string) error {
 		sizes[f.Path] = f.SizeBytes
 	}
 	want := map[string]bool{}
+	fileBlob := map[string]blobInfo{}
 	for _, f := range cm.Files {
 		want[f.Path] = true
 		size, sha, gitsha, err := download(repo, cm.Revision, f.Path, filepath.Join(art, filepath.FromSlash(f.Path)), sizes[f.Path])
@@ -258,8 +259,6 @@ type blobInfo struct {
 	gitSHA1 string
 }
 
-var fileBlob = map[string]blobInfo{}
-
 func writeReport(out, text string) error {
 	return os.WriteFile(filepath.Join(out, "report.txt"), []byte(text), 0o644)
 }
@@ -299,26 +298,16 @@ func download(repo, rev, path, dest string, want int64) (int64, string, string, 
 	}
 	defer f.Close()
 	sh := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, sh), io.LimitReader(resp.Body, want+1))
+	// Git hashes a blob as sha1("blob <size>\0" + content). The size is known up front, so both
+	// hashes come from the bytes as they arrive, and nothing is read back from disk.
+	g := sha1.New()
+	g.Write([]byte("blob " + strconv.FormatInt(want, 10) + "\x00"))
+	n, err := io.Copy(io.MultiWriter(f, sh, g), io.LimitReader(resp.Body, want+1))
 	if err != nil {
 		return 0, "", "", err
 	}
 	if n != want {
 		return 0, "", "", fmt.Errorf("got %d bytes or more, the manifest says %d", n, want)
-	}
-	// Git hashes a blob as sha1("blob <size>\0" + content); re-read the file for it.
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return 0, "", "", err
-	}
-	g := sha1.New()
-	g.Write([]byte("blob " + strconv.FormatInt(n, 10) + "\x00"))
-	rf, err := os.Open(dest)
-	if err != nil {
-		return 0, "", "", err
-	}
-	defer rf.Close()
-	if _, err := io.Copy(g, rf); err != nil {
-		return 0, "", "", err
 	}
 	return n, hex.EncodeToString(sh.Sum(nil)), hex.EncodeToString(g.Sum(nil)), nil
 }
