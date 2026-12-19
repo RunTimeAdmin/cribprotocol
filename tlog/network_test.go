@@ -356,6 +356,8 @@ func TestParseWitnessKey(t *testing.T) {
 		"wrong id":      strings.Replace(real, "a1398f73", "a1398f74", 1),
 		"upper-case id": strings.Replace(real, "a1398f73", "A1398F73", 1),
 		"cut short":     real[:len(real)-4],
+		"line break":    real[:len(real)-8] + "\n" + real[len(real)-8:],
+		"CR":            real[:len(real)-8] + "\r" + real[len(real)-8:],
 		"ed25519:<hex>": formatLogKey(k),
 	} {
 		if _, err := ParseWitnessKey(s); err == nil {

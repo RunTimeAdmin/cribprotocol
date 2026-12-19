@@ -277,6 +277,17 @@ func resubmit(in CosignInput, st *LogState, old *Note, pub ed25519.PublicKey) er
 // adds its line and rewrites the file, so the later write would drop the earlier one's line,
 // and with it the earliest time bound. The lock sits beside the state file, never in the log.
 // Different witnesses each work in their own copy of the log, so they need no shared lock.
+// LockLog takes the lock on the log in dir that SubmitLatest holds, so no two runs change one
+// log at once. It refuses at once if another run holds it. The lock sits beside the folder,
+// never in it.
+func LockLog(dir string) (release func(), err error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return lockBeside(abs)
+}
+
 func lockBeside(path string) (release func(), err error) {
 	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
