@@ -3,7 +3,7 @@
 # network, after fetch has filled /work with m.json, art/, manifest-digest.txt and report.txt.
 #
 #   sign  holds only the attester key: signs, and leaves the sidecar in /out.
-#   log   holds only the log operator key and a copy of the log (/log): checks the sidecar
+#   log   holds only the log operator key and a copy of the log (/tmp/log): checks the sidecar
 #         against the policy, adds it, and checks it again from the log.
 #
 # /work, /bin-crib and the key are read-only. Order matters because a log entry can never be
@@ -14,6 +14,8 @@ set -eu
 W=/work
 C=/bin-crib/crib
 S=/out/sidecar.crib.json
+# crib log add locks a file beside the log folder, so the log sits in the writable /tmp.
+L=/tmp/log
 
 sign() {
   if ! grep -q '^upstream  all ' "$W/report.txt" 2>/dev/null; then
@@ -39,9 +41,9 @@ sign() {
 }
 
 add_to_log() {
-  latest=$(ls /log/checkpoints | sort -n | tail -1)
-  if [ "$(head -1 "/log/checkpoints/$latest")" != "$ORIGIN" ]; then
-    echo "attest-live: /log is not the log $ORIGIN; nothing was logged" >&2
+  latest=$(ls "$L/checkpoints" | sort -n | tail -1)
+  if [ "$(head -1 "$L/checkpoints/$latest")" != "$ORIGIN" ]; then
+    echo "attest-live: $L is not the log $ORIGIN; nothing was logged" >&2
     exit 2
   fi
 
@@ -56,11 +58,11 @@ POLICY
   "$C" verify --policy /tmp/policy.txt --manifest "$W/m.json" --dir "$W/art" "$S"
 
   echo "== add it to the log"
-  "$C" log add --dir /log --key /keys/log-operator.key "$S"
+  "$C" log add --dir "$L" --key /keys/log-operator.key "$S"
 
   echo "== verify again, finding the sidecar in the log"
   echo "log $ORIGIN $LOG_PUB" >> /tmp/policy.txt
-  "$C" verify --policy /tmp/policy.txt --manifest "$W/m.json" --dir "$W/art" --log /log
+  "$C" verify --policy /tmp/policy.txt --manifest "$W/m.json" --dir "$W/art" --log "$L"
 
   echo "== fetch report"
   cat "$W/report.txt"

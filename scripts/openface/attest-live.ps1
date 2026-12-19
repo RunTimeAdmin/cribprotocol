@@ -112,7 +112,8 @@ try {
         Write-Host '== fetch already done (use -Fetch to redo it)'
     }
 
-    # What sign and log share: no network, nothing writable but /tmp, /out and (for log) /log.
+    # What sign and log share: no network, nothing writable but /tmp, /out and (for log)
+    # /tmp/log. The log sits under /tmp because crib log add locks a file beside the log folder.
     $offline = @('run', '--rm', '-it', '--network', 'none', '--read-only', '--tmpfs', '/tmp',
         '--security-opt', 'no-new-privileges',
         '-v', "${bin}:/bin-crib:ro", '-v', 'crib-attest:/work:ro',
@@ -133,7 +134,7 @@ try {
     }
     docker @offline -v "${out}:/out:ro" `
         --mount "type=bind,src=$logKey,dst=/keys/log-operator.key,readonly" `
-        --mount "type=bind,src=$stage,dst=/log" `
+        --mount "type=bind,src=$stage,dst=/tmp/log" `
         $runImage sh /attest.sh log
     $code = $LASTEXITCODE
     if ($code -eq 0) { Copy-NewLogFiles $stage $LogDir }
