@@ -88,7 +88,7 @@ require-check license.read</code></pre>
     <dt>Crib</dt>
     <dd><strong>What did other people check in these files?</strong> Each attester signs a list of named checks and how each one came out. Your policy says how many attesters must agree. One who got it wrong can take back their own note with a signed withdrawal.</dd>
   </dl>
-  <p>If you only need to know that a model came from its publisher, use model signing. Crib is for what others found when they looked, and the two work side by side. Sigstore is also far more mature: Crib is a draft with one attester, a test log and no outside witness yet.</p>
+  <p>If you only need to know that a model came from its publisher, use model signing. Crib is for what others found when they looked, and the two work side by side. Sigstore is also far more mature: Crib is a draft with one attester and one test log, cosigned so far by five test and staging witnesses.</p>
 </section>
 
 <section id="limits">
@@ -124,7 +124,7 @@ go build ./cmd/crib
 
 <section>
   <h2>Public log</h2>
-  <p>There is no public Crib log yet. The logs so far are test logs.</p>
+  <p>The real log has not started. The test log, <code>cribprotocol.com/log/test-1</code>, is public at <a href="https://github.com/RunTimeAdmin/crib-log">RunTimeAdmin/crib-log</a>. It holds two sidecars, and on 2026-12-20 five witnesses from the <a href="https://witness-network.org/">witness-network.org</a> testing list cosigned its latest checkpoint. Its key will be replaced, and the real log will start under a new origin. Do not rely on the test log.</p>
 </section>
 </main>
 
