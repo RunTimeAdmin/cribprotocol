@@ -102,6 +102,8 @@ go build ./cmd/crib
 go test ./...
 ```
 
+A build from a git checkout reports its commit in `crib version` and in every sidecar it signs, for example `0.1.0-dev+0814162c9c43`, with `.dirty` added when the checkout has uncommitted changes. A release build sets the version itself with `-ldflags "-X github.com/RunTimeAdmin/cribprotocol/attest.Version=<version>"`.
+
 `testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it, a witness log, 20 checkpoint notes, 38 policies and 27 log folders. `scripts/xverify.py` checks the signature, log and policy answers with an implementation that shares no code with `crib`:
 
 ```
@@ -167,7 +169,7 @@ Each witness's operator must add your log first. `log send` prints the log's ver
 
 A key file is readable by its owner only. On Windows, crib sets an access list with the owner alone, since file modes do nothing there.
 
-`keygen --encrypt` and `key encrypt` write the key as a passphrase-encrypted [age](https://age-encryption.org) file, which `age -d` can also decrypt. `key encrypt` leaves the plain file in place: check that the new one works, then delete the old one yourself. crib asks for the passphrase on the terminal. For a run with no terminal, such as a scheduled witness, put the passphrase in a file readable only by you and name it in `CRIB_PASSPHRASE_FILE`.
+`keygen --encrypt` and `key encrypt` write the key as a passphrase-encrypted [age](https://age-encryption.org) file, which `age -d` can also decrypt. `key encrypt` leaves the plain file in place: check that the new one works, then delete the old one yourself. crib asks for the passphrase on the terminal. For a run with no terminal, such as a scheduled witness, put the passphrase in a file readable only by you and name it in `CRIB_PASSPHRASE_FILE`. crib refuses the file if other users can read it.
 
 To keep the key out of any file crib reads, hold it in ssh-agent and pass `--key ssh-agent:ed25519:<public key hex>` wherever a key file goes. crib asks the agent to sign and never sees the private key. The agent must hold an Ed25519 key: crib finds it through `SSH_AUTH_SOCK`, or on Windows through the OpenSSH agent service. Every signature the agent returns is checked before crib uses it.
 

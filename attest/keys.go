@@ -159,7 +159,7 @@ func ParseKeyFile(data []byte, passphrase func() (string, error)) (ed25519.Priva
 
 // ReadKeyFile loads a private key written by GenerateKeyFile, plain or encrypted.
 func ReadKeyFile(path string, passphrase func() (string, error)) (ed25519.PrivateKey, error) {
-	data, err := readLimited(path, 4096)
+	data, err := fsx.ReadLimited(path, 4096)
 	if err != nil {
 		return nil, err
 	}
@@ -169,23 +169,3 @@ func ReadKeyFile(path string, passphrase func() (string, error)) (ed25519.Privat
 	}
 	return k, nil
 }
-
-// readLimited reads a whole file but refuses one larger than max bytes.
-func readLimited(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, max)
-	}
-	return data, nil
-}
-
-// ReadLimited is readLimited for callers outside the package.
-func ReadLimited(path string, max int64) ([]byte, error) { return readLimited(path, max) }

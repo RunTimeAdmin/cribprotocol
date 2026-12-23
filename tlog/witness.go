@@ -13,6 +13,7 @@ import (
 
 	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
+	"github.com/RunTimeAdmin/cribprotocol/internal/textrule"
 )
 
 // freshDir holds witnesses' refresh cosignatures, apart from the checkpoints, so a refresh
@@ -75,7 +76,7 @@ type ClockReset struct {
 // how a verifier tells a current copy of the log from an old one, so witnesses run on a
 // schedule even when the log has not grown.
 func CosignLatest(in CosignInput) (cp Checkpoint, refreshed bool, err error) {
-	if !ValidName(in.Name) {
+	if !textrule.ValidName(in.Name) {
 		return cp, false, errors.New("witness name must be non-empty with no spaces, '+' or control characters")
 	}
 	release, err := lockBeside(in.StatePath)

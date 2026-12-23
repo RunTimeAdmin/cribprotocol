@@ -12,10 +12,11 @@ import (
 	"golang.org/x/term"
 
 	"github.com/RunTimeAdmin/cribprotocol/attest"
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 )
 
 // passphraseEnv names a file holding the passphrase for encrypted keys, for runs with no
-// terminal, such as a witness on a schedule. The file should be readable by its owner only.
+// terminal, such as a witness on a schedule. The file must be readable by its owner only.
 const passphraseEnv = "CRIB_PASSPHRASE_FILE"
 
 // passphraseFor returns the passphrase source for the key at path.
@@ -27,13 +28,18 @@ func passphraseFor(path string) func() (string, error) {
 // on the terminal without echoing it. With confirm, the terminal asks twice.
 func readPassphrase(prompt string, confirm bool) (string, error) {
 	if path := os.Getenv(passphraseEnv); path != "" {
-		data, err := attest.ReadLimited(path, 4096)
+		// Anyone who can read this file can decrypt the key, so refuse it when others can, or
+		// when that cannot be checked.
+		open, err := othersCanRead(path)
+		if err != nil {
+			return "", fmt.Errorf("%s: checking who can read %s: %w", passphraseEnv, path, err)
+		}
+		if open {
+			return "", fmt.Errorf("%s (%s) can be read by other users, which defeats the key's encryption; make it readable by its owner only", passphraseEnv, path)
+		}
+		data, err := fsx.ReadLimited(path, 4096)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", passphraseEnv, err)
-		}
-		// Anyone who can read this file can decrypt the key, so say so when others can.
-		if open, err := othersCanRead(path); err == nil && open {
-			fmt.Fprintf(os.Stderr, "warning: %s (%s) can be read by other users, which defeats the key's encryption; make it readable by its owner only\n", passphraseEnv, path)
 		}
 		p := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 		if p == "" {
@@ -84,7 +90,7 @@ func keyCmd(args []string, stdout io.Writer) error {
 	if *in == "" || *out == "" || fs.NArg() != 0 {
 		return errors.New("key encrypt needs --in <file> and --out <file>")
 	}
-	data, err := attest.ReadLimited(*in, 4096)
+	data, err := fsx.ReadLimited(*in, 4096)
 	if err != nil {
 		return err
 	}

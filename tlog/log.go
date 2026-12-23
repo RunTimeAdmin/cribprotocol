@@ -15,6 +15,7 @@ import (
 
 	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
 	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
+	"github.com/RunTimeAdmin/cribprotocol/internal/textrule"
 )
 
 // A log is a plain folder, meant to be a git repo that peers mirror:
@@ -34,7 +35,7 @@ const (
 // Init creates an empty log in dir with a signed size-0 checkpoint. It refuses to touch a
 // folder that already holds a log.
 func Init(dir, origin string, signer crypto.Signer) (Checkpoint, error) {
-	if !ValidName(origin) {
+	if !textrule.ValidName(origin) {
 		return Checkpoint{}, errors.New("origin must be non-empty with no spaces, '+' or control characters")
 	}
 	// Signed before anything is written, so a signer that fails leaves no half-made log.
@@ -282,22 +283,6 @@ func Latest(dir string) (*Note, Checkpoint, error) {
 		return nil, Checkpoint{}, err
 	}
 	return ReadCheckpoint(dir, sizes[len(sizes)-1])
-}
-
-func readLimited(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, max)
-	}
-	return data, nil
 }
 
 // readLogFile reads rel, a path inside the log folder dir, through an os.Root: no link, and no

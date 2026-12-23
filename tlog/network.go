@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/textrule"
 )
 
 // This file sends checkpoints to network witnesses: services that speak C2SP tlog-witness.
@@ -264,7 +266,7 @@ func parseSize(reply []byte) (uint64, error) {
 // small-order points, as crib log send does with attest.ParsePublicKey.
 func ParseWitnessKey(s string) (Witness, error) {
 	f := strings.SplitN(s, "+", 3) // base64 may hold a '+', a name and a key ID never
-	if len(f) != 3 || !ValidName(f[0]) {
+	if len(f) != 3 || !textrule.ValidName(f[0]) {
 		return Witness{}, errors.New("a verifier key looks like <name>+<8 hex>+<base64>")
 	}
 	raw, err := base64.StdEncoding.Strict().DecodeString(f[2])
