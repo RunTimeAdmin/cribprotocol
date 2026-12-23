@@ -14,11 +14,22 @@ const devVersion = "0.1.0-dev"
 // different builds do not all claim the same version.
 var Version = devVersion
 
+// vcsCommit and vcsModified stand in for Go's own build info in a build that cannot read git,
+// such as one in a container with no git (scripts/openface/attest-live.ps1). Set them with
+//
+//	-ldflags "-X github.com/RunTimeAdmin/cribprotocol/attest.vcsCommit=<40 hex> -X github.com/RunTimeAdmin/cribprotocol/attest.vcsModified=true"
+var vcsCommit, vcsModified string
+
 func init() {
-	if Version == devVersion {
-		if info, ok := debug.ReadBuildInfo(); ok {
-			Version = withCommit(devVersion, info)
-		}
+	if Version != devVersion {
+		return
+	}
+	if vcsCommit != "" {
+		Version = withCommit(devVersion, &debug.BuildInfo{Settings: []debug.BuildSetting{
+			{Key: "vcs.revision", Value: vcsCommit}, {Key: "vcs.modified", Value: vcsModified},
+		}})
+	} else if info, ok := debug.ReadBuildInfo(); ok {
+		Version = withCommit(devVersion, info)
 	}
 }
 

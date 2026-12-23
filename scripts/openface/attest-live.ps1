@@ -98,7 +98,13 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) "crib-log-$run"
 $code = 1
 try {
     Write-Host '== build'
-    $build = 'cd /src && go build -trimpath -o /out/crib ./cmd/crib'
+    # The image has no git, so Go cannot stamp the commit; pass it in from this checkout, so the
+    # sidecar's tool names the build (attest/version.go).
+    $commit = git -C $repo rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { Stop-Run "could not read the commit of $repo" }
+    $modified = if (git -C $repo status --porcelain) { 'true' } else { 'false' }
+    $pkg = 'github.com/RunTimeAdmin/cribprotocol/attest'
+    $build = "cd /src && go build -trimpath -ldflags '-X $pkg.vcsCommit=$commit -X $pkg.vcsModified=$modified' -o /out/crib ./cmd/crib"
     if (-not $done) { $build += ' && cd scripts/openface/fetch && go build -trimpath -o /out/fetch .' }
     docker run --rm -v "${repo}:/src:ro" -v "${bin}:/out" -e CGO_ENABLED=0 $goImage sh -c $build
     if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' }
