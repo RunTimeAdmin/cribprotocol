@@ -2,6 +2,9 @@
 *.key
 keys/
 
+# Left by scripts/xverify.py. Untracked files make Go mark a build .dirty (attest/version.go).
+__pycache__/
+
 # Build output
 /crib
 /crib.exe

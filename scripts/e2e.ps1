@@ -197,6 +197,9 @@ try {
         & $crib verify --policy $trustLog --manifest $manifest --dir $art --log $log $alice $bob $stranger
     } { param($o) ($o -match 'entry 0 of .*existed no later than') -and ($o -match 'entry 2 of .*no cosignature yet') }
     Test-Step 'witness cosigns the grown log' 0 $cosign { param($o) $o -match 'cosigned checkpoint 3' } | Out-Null
+    # Cosignature times are whole seconds, and a refresh in the same second is refused as a
+    # stuck clock, so let the clock move first.
+    Start-Sleep -Seconds 2
     Test-Step 'witness again: refreshes its cosignature' 0 $cosign { param($o) $o -match 'refreshed witness-b' } | Out-Null
 
     # Someone edits entries.txt behind the log's back: verify refuses the whole log.

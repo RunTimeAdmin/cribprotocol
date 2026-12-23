@@ -23,7 +23,7 @@ func init() {
 }
 
 // withCommit appends the build's commit to v as semver build metadata: v+<12 hex>, and .dirty
-// when the checkout had uncommitted changes. A build with no git information, such as a test
+// when git status showed anything, untracked files included. A build with no git information, such as a test
 // binary or go install from the module proxy, keeps v as it is.
 func withCommit(v string, info *debug.BuildInfo) string {
 	var rev string
