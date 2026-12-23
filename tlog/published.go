@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 )
 
 // Every entry's document is published in the log folder next to entries.txt:
@@ -58,7 +60,7 @@ func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
 		return err
 	}
 	path := publishedPath(dir, kind, h)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	err := fsx.CreateNew(path, data, 0o644)
 	if errors.Is(err, fs.ErrExist) {
 		old, rerr := readLogFile(dir, filepath.Join(string(kind), filepath.Base(path)), MaxDocBytes)
 		if rerr == nil && bytes.Equal(old, data) {
@@ -66,17 +68,7 @@ func WritePublished(dir string, kind Kind, h Hash, data []byte) error {
 		}
 		return fmt.Errorf("%s/%s already holds a different file", kind, filepath.Base(path))
 	}
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(data)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		os.Remove(path) // created above, so a partial file is this call's own
-	}
-	return werr
+	return err
 }
 
 // RemoveUnlogged deletes the documents in docs whose entries entries.txt does not list. A

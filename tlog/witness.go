@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 )
 
 // freshDir holds witnesses' refresh cosignatures, apart from the checkpoints, so a refresh
@@ -223,7 +224,7 @@ func writeNote(path string, n *Note) error {
 		return fmt.Errorf("with this witness's line, %s/%s could not be read (%w); refusing to cosign. Remove the signature lines that belong to no known witness",
 			filepath.Base(filepath.Dir(path)), filepath.Base(path), err)
 	}
-	return writeAtomic(path, data, 0o644)
+	return fsx.ReplaceAtomic(path, data, 0o644)
 }
 
 // place puts sig into n. Readers try only the first line matching a name and key hash, so a
@@ -273,13 +274,9 @@ func resubmit(in CosignInput, st *LogState, old *Note, pub ed25519.PublicKey) er
 	return writeNote(checkpointPath(in.Dir, st.Size), old)
 }
 
-// lockBeside takes the lock file path.lock. It stops two runs of one witness from cosigning at once. Each reads a checkpoint,
-// adds its line and rewrites the file, so the later write would drop the earlier one's line,
-// and with it the earliest time bound. The lock sits beside the state file, never in the log.
-// Different witnesses each work in their own copy of the log, so they need no shared lock.
-// LockLog takes the lock on the log in dir that SubmitLatest holds, so no two runs change one
-// log at once. It refuses at once if another run holds it. The lock sits beside the folder,
-// never in it.
+// LockLog takes the lock on the log in dir that log add and SubmitLatest hold, so no two runs
+// change one log at once. It refuses at once if another run holds it. The lock file sits beside
+// the folder (dir.lock), never in it, so the folder's parent must be writable.
 func LockLog(dir string) (release func(), err error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -288,10 +285,15 @@ func LockLog(dir string) (release func(), err error) {
 	return lockBeside(abs)
 }
 
+// lockBeside takes the lock file path.lock without waiting. A witness also takes one beside its
+// state file, which stops two runs of that witness from cosigning at once. Each reads a
+// checkpoint, adds its line and rewrites the file, so the later write would drop the earlier
+// one's line, and with it the earliest time bound. Different witnesses each work in their own
+// copy of the log, so they need no shared lock.
 func lockBeside(path string) (release func(), err error) {
 	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("creating the lock file %s.lock (its folder must be writable): %w", path, err)
 	}
 	ok, err := tryLock(f)
 	if err == nil && !ok {

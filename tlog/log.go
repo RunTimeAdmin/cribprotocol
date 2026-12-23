@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 )
 
 // A log is a plain folder, meant to be a git repo that peers mirror:
@@ -121,7 +122,7 @@ func Add(dir string, signer crypto.Signer, add []Hash) (added int, cp Checkpoint
 	if err != nil {
 		return 0, cp, err
 	}
-	if err := writeAtomic(filepath.Join(dir, entriesFile), []byte(b.String()), 0o644); err != nil {
+	if err := fsx.ReplaceAtomic(filepath.Join(dir, entriesFile), []byte(b.String()), 0o644); err != nil {
 		return 0, cp, err
 	}
 	return added, cp, writeNewCheckpoint(dir, cp.Size, signed)
@@ -139,19 +140,10 @@ func signCheckpoint(cp Checkpoint, signer crypto.Signer) (*Note, error) {
 }
 
 func writeNewCheckpoint(dir string, size uint64, n *Note) error {
-	path := checkpointPath(dir, size)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
+	if err := fsx.CreateNew(checkpointPath(dir, size), n.Bytes(), 0o644); err != nil {
 		return fmt.Errorf("checkpoint for size %d: %w", size, err)
 	}
-	_, werr := f.Write(n.Bytes())
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		os.Remove(path) // created above; a partial checkpoint would block the next try
-	}
-	return werr
+	return nil
 }
 
 func checkpointPath(dir string, size uint64) string {
@@ -344,36 +336,6 @@ func readLogFile(dir, rel string, max int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s is larger than %d bytes", filepath.ToSlash(rel), max)
 	}
 	return data, nil
-}
-
-// writeAtomic replaces path with data via a temp file in the same folder, so a crash never
-// leaves half a file. os.Rename replaces the target on Windows too. The temp file
-// starts at 0600, which would stop a web server from reading a log it serves, so any other perm
-// is set on it. A drive that has no modes (FAT) may refuse that, and has nothing to fix.
-func writeAtomic(path string, data []byte, perm os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	if err == nil && perm != 0o600 {
-		_ = f.Chmod(perm)
-	}
-	if err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
 }
 
 // refuseSymlink stops a pulled log repo from pointing the log's files somewhere else.

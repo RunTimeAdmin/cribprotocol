@@ -120,7 +120,7 @@ python -I scripts/xverify.py --vectors testdata/vectors/logs.json
 ```
 crib keygen --out <file> [--encrypt]
 crib key encrypt --in <plain key file> --out <file>
-crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
+crib sign   --key <file> --out <file> [--manifest <m.json> [--manifest-digest <64 hex>]] [--dir <folder>]
             [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
 crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder> [--state <file>]] [<sidecar>...]
 crib verify --policy <file> --manifest <m.json> --manifest-only [--log <folder>] [<sidecar>...]

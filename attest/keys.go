@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
 	"filippo.io/edwards25519"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 )
 
 const (
@@ -84,16 +87,13 @@ func WriteKeyFile(path string, data []byte) error {
 		os.Remove(path)
 		return fmt.Errorf("restricting %s to its owner: %w", path, err)
 	}
-	_, werr := f.Write(data)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
+	if err := fsx.Finish(f, data); err != nil {
 		// Created above, so the partial file is this call's own. Left behind, it would look
 		// like a key and stop the next try with "file exists".
 		os.Remove(path)
+		return err
 	}
-	return werr
+	return fsx.SyncDir(filepath.Dir(path))
 }
 
 // EncryptKey encrypts a key file's contents with a passphrase, as an armored age file (scrypt).

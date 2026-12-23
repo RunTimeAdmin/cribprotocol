@@ -93,3 +93,29 @@ func TestVerifyState(t *testing.T) {
 		t.Fatalf("--state without --log: exit %d", code)
 	}
 }
+
+// Discovery with no --manifest is a usage mistake. It is refused before the log is read, so it
+// prints nothing and writes no --state file (outside code review, R2).
+func TestVerifyDiscoveryNeedsManifestFirst(t *testing.T) {
+	w := newWorld(t)
+	alice := key(t)
+	w.publish(w.sign(alice, "one"))
+
+	dir := t.TempDir()
+	pol, state := filepath.Join(dir, "policy.txt"), filepath.Join(dir, "state.json")
+	text := pubStr(alice) + "\nlog " + testOrigin + " " + pubStr(w.op) + "\n"
+	if os.WriteFile(pol, []byte(text), 0o644) != nil {
+		t.Fatal("writing the policy")
+	}
+	var out, errOut strings.Builder
+	code := run([]string{"verify", "--policy", pol, "--dir", w.art, "--log", w.log, "--state", state}, &out, &errOut)
+	if code != 2 || !strings.Contains(errOut.String(), "needs --manifest") {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out.String(), errOut.String())
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed before refusing:\n%s", out.String())
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Errorf("the state file was written: %v", err)
+	}
+}
