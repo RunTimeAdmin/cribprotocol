@@ -36,7 +36,7 @@ policy NOT MET: 0 trusted attester(s) counted, 1 required
 ```
 
 > [!NOTE]
-> **v0.1 draft.** The tools work end to end: a real model archive is signed with the project's own key and sits in a public test log, which you can [check yourself](#try-it). But the format may still change, the only log is a test log with no outside witness yet, and nothing has had an outside audit. Don't rely on it for anything that matters yet.
+> **v0.1 draft.** The tools work end to end: a real model archive is signed with the project's own key and sits in a public test log, which you can [check yourself](#try-it). But the format may still change, the only log is a test log, cosigned so far only by test and staging witnesses from the [witness-network.org](https://witness-network.org/) list, and nothing has had an outside audit. Don't rely on it for anything that matters yet.
 
 Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962) that witnesses can cosign, so the time a sidecar existed rests on more than the attester's clock. `crib verify` runs offline from one Go binary. The spec ships with 47 sidecar and 5 withdrawal test vectors, and a separate Python checker that shares no code with `crib` reaches the same answers on all of them.
 
