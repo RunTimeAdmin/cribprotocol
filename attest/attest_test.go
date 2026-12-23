@@ -352,6 +352,10 @@ func TestPolicyLogLines(t *testing.T) {
 	if err != nil || p.LogOrigin != "cribprotocol.com/log/test" || p.LogKey != w || len(p.Witnesses) != 1 {
 		t.Fatalf("log lines not parsed: %+v %v", p, err)
 	}
+	// The keys are parsed once here, so the log reader never parses the strings again.
+	if FormatPublicKey(p.LogPub) != w || FormatPublicKey(p.Witnesses[0].Pub) != wk {
+		t.Fatalf("parsed keys do not match the policy text: %x %x", p.LogPub, p.Witnesses[0].Pub)
+	}
 	for _, bad := range []string{
 		a + "\nlog o " + w + "\nlog o2 " + w + "\n",
 		a + "\nlog o not-a-key\n",

@@ -144,39 +144,27 @@ func openLogView(dir string, pol *attest.Policy) (*tlog.View, error) {
 	if pol.LogOrigin == "" {
 		return nil, errors.New("the policy has no log line (log <origin> ed25519:<hex>)")
 	}
-	logKey, err := attest.ParsePublicKey(pol.LogKey)
-	if err != nil {
-		return nil, err
-	}
 	var ws []tlog.Witness
 	for _, w := range pol.Witnesses {
-		k, err := attest.ParsePublicKey(w.Key)
-		if err != nil {
-			return nil, err
-		}
-		ws = append(ws, tlog.Witness{Name: w.Name, Key: k})
+		ws = append(ws, tlog.Witness{Name: w.Name, Key: w.Pub})
 	}
-	return tlog.OpenView(dir, pol.LogOrigin, logKey, ws)
+	return tlog.OpenView(dir, pol.LogOrigin, pol.LogPub, ws)
 }
 
 // checkLogState refuses a log that does not extend the checkpoint this verifier accepted last
 // time, then records the latest one. Without it, a log operator could show this verifier a
 // different history on each run, and only witnesses would notice.
 func checkLogState(path string, pol *attest.Policy, v *tlog.View) (string, error) {
-	logKey, err := attest.ParsePublicKey(pol.LogKey)
-	if err != nil {
-		return "", err
-	}
 	st, err := tlog.LoadState(path)
 	if err != nil {
 		return "", err
 	}
 	if st != nil {
-		if err := st.CheckExtends(pol.LogOrigin, logKey, v.Entries); err != nil {
+		if err := st.CheckExtends(pol.LogOrigin, pol.LogPub, v.Entries); err != nil {
 			return "", fmt.Errorf("%w; this is not the log you saw last time (--state %s)", err, path)
 		}
 	}
-	if err := tlog.SaveState(path, pol.LogOrigin, logKey, v.Size, tlog.TreeHash(v.Entries)); err != nil {
+	if err := tlog.SaveState(path, pol.LogOrigin, pol.LogPub, v.Size, tlog.TreeHash(v.Entries)); err != nil {
 		return "", fmt.Errorf("--state: %w", err)
 	}
 	if st == nil {

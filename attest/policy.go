@@ -3,6 +3,7 @@ package attest
 import (
 	"bufio"
 	"bytes"
+	"crypto/ed25519"
 	"fmt"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ type Policy struct {
 	RequireChecks []string
 	LogOrigin     string
 	LogKey        string
+	LogPub        ed25519.PublicKey // LogKey, parsed once by ParsePolicy
 	Witnesses     []NamedKey
 	RequireLog    bool
 	FreshCount    int           // log-fresh n; 0 means no freshness rule
@@ -38,6 +40,7 @@ type Policy struct {
 type NamedKey struct {
 	Name string
 	Key  string
+	Pub  ed25519.PublicKey // Key, parsed once by ParsePolicy
 }
 
 func ParsePolicy(data []byte) (*Policy, error) {
@@ -63,10 +66,11 @@ func ParsePolicy(data []byte) (*Policy, error) {
 			if !textrule.ValidName(fields[1]) {
 				return nil, fmt.Errorf("policy line %d: log origin %q is not a valid name (no '+', control or invisible characters)", line, fields[1])
 			}
-			if _, err := ParsePublicKey(fields[2]); err != nil {
+			pub, err := ParsePublicKey(fields[2])
+			if err != nil {
 				return nil, fmt.Errorf("policy line %d: log key %w", line, err)
 			}
-			p.LogOrigin, p.LogKey = fields[1], fields[2]
+			p.LogOrigin, p.LogKey, p.LogPub = fields[1], fields[2], pub
 		case fields[0] == "witness":
 			if len(fields) != 3 {
 				return nil, fmt.Errorf("policy line %d: witness <name> ed25519:<hex>", line)
@@ -75,7 +79,8 @@ func ParsePolicy(data []byte) (*Policy, error) {
 			if !textrule.ValidName(fields[1]) {
 				return nil, fmt.Errorf("policy line %d: witness name %q is not a valid name (no '+', control or invisible characters)", line, fields[1])
 			}
-			if _, err := ParsePublicKey(fields[2]); err != nil {
+			pub, err := ParsePublicKey(fields[2])
+			if err != nil {
 				return nil, fmt.Errorf("policy line %d: witness key %w", line, err)
 			}
 			if witnessNames[fields[1]] {
@@ -88,7 +93,7 @@ func ParsePolicy(data []byte) (*Policy, error) {
 				return nil, fmt.Errorf("policy line %d: witness %s has the same key as witness %s; one key is one witness", line, fields[1], other)
 			}
 			witnessNames[fields[1]], witnessKeys[fields[2]] = true, fields[1]
-			p.Witnesses = append(p.Witnesses, NamedKey{Name: fields[1], Key: fields[2]})
+			p.Witnesses = append(p.Witnesses, NamedKey{Name: fields[1], Key: fields[2], Pub: pub})
 		case fields[0] == "threshold":
 			if len(fields) != 2 {
 				return nil, fmt.Errorf("policy line %d: threshold <n>", line)
