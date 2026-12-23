@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 )
 
 // LogState is what a witness or a verifier remembers about one log between runs: the last
@@ -77,5 +79,5 @@ func SaveState(path, origin string, logKey ed25519.PublicKey, size uint64, root 
 
 func saveState(path string, st LogState) error {
 	data, _ := json.MarshalIndent(st, "", "  ")
-	return writeAtomic(path, append(data, '\n'), 0o600)
+	return fsx.ReplaceAtomic(path, append(data, '\n'), 0o600)
 }

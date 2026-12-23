@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RunTimeAdmin/cribprotocol/attest"
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 	"github.com/RunTimeAdmin/cribprotocol/tlog"
 )
 
@@ -20,7 +21,7 @@ const usage = `crib %s: signed attestations for content-addressed archives
 
   crib keygen --out <file> [--encrypt]
   crib key encrypt --in <plain key file> --out <file>
-  crib sign   --key <file> --out <file> [--manifest <m.json>] [--dir <folder>]
+  crib sign   --key <file> --out <file> [--manifest <m.json> [--manifest-digest <64 hex>]] [--dir <folder>]
               [--check type=result[:detail]]... [--name-hint <text>] [--note <text>]
   crib verify --policy <file> --dir <folder> [--manifest <m.json>] [--log <folder> [--state <file>]] [<sidecar>...]
   crib verify --policy <file> --manifest <m.json> --manifest-only [--log <folder>] [<sidecar>...]
@@ -165,18 +166,7 @@ func sign(args []string, stdout io.Writer) error {
 // writeNew writes data to path, refusing to overwrite. A failed write leaves no partial file,
 // which would stop the next try with "file exists".
 func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(data)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		os.Remove(path) // created above, so a partial file is this call's own
-	}
-	return werr
+	return fsx.CreateNew(path, data, 0o644)
 }
 
 func readManifest(path string) (*attest.Manifest, error) {
@@ -225,6 +215,11 @@ func verify(args []string, stdout io.Writer) (int, error) {
 		if m, err = readManifest(*manifestPath); err != nil {
 			return 2, err
 		}
+	}
+	// Discovery picks sidecars by archive, which only the manifest names. Checked before the
+	// log is read, so this mistake prints nothing and writes no --state file first.
+	if fs.NArg() == 0 && m == nil {
+		return 2, errors.New("finding sidecars in the log needs --manifest, to know which archive to look for")
 	}
 	if fs.NArg() > maxSidecars {
 		return 2, fmt.Errorf("at most %d sidecars per run", maxSidecars)
