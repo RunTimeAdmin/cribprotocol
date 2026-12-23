@@ -136,6 +136,8 @@ crib witness cosign --dir <log folder> --origin <name> --log-key ed25519:<hex>
 
 With `--log` and no sidecars named, `verify` finds the log's sidecars for the manifest's archive. `--manifest-only` checks sidecars against the manifest without reading any files.
 
+Without `--log`, `verify` says it did not check withdrawals, since they live in the log. When one key signed the same files with a check as `pass` in one sidecar and `fail` in another, `verify` marks both `CONFLICT`. That is shown only: it doesn't change what counts (spec section 10, hedging).
+
 A policy file, one directive per line:
 
 ```

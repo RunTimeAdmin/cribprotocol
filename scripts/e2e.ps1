@@ -204,7 +204,7 @@ try {
 
     # Discovery, withdrawal, require-log.
     Test-Step 'verify: --dir is required unless --manifest-only' 2 { & $crib verify --policy $trust --manifest $manifest $alice $bob } | Out-Null
-    Test-Step 'verify --manifest-only says files were not checked' 0 { & $crib verify --policy $trust --manifest $manifest --manifest-only $alice $bob } { param($o) $o -match 'NOT CHECKED' } | Out-Null
+    Test-Step 'verify --manifest-only says files were not checked' 0 { & $crib verify --policy $trust --manifest $manifest --manifest-only $alice $bob } { param($o) $o -match 'files on disk: NOT CHECKED' } | Out-Null
     Test-Step 'verify --log finds the sidecars for the manifest' 0 {
         & $crib verify --policy $trustLog --manifest $manifest --dir $art --log $log
     } { param($o) $o -match 'found 2 sidecar.*1 more by other keys not read' } | Out-Null

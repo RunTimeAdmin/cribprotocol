@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/RunTimeAdmin/cribprotocol/dsse"
 )
@@ -102,9 +104,19 @@ type SidecarReport struct {
 	MissingChecks []string
 	FailedChecks  []string // checks the attester itself reported as fail
 	Counted       bool
-	Duplicate     bool   // trusted key already counted from another sidecar
-	Logged        bool   // in the log the verifier read (only set when it read one)
-	Withdrawn     string // non-empty when the attester withdrew it: the reason, or a fallback
+	Duplicate     bool       // trusted key already counted from another sidecar
+	Logged        bool       // in the log the verifier read (only set when it read one)
+	Withdrawn     string     // non-empty when the attester withdrew it: the reason, or a fallback
+	Conflicts     []Conflict // checks this key reported the other way in another sidecar here
+}
+
+// Conflict says a key signed one check as pass in one sidecar and as fail in another over the
+// same files: hedging, which SPEC 10 makes visible rather than preventing. It is reported only
+// and changes nothing that counts.
+type Conflict struct {
+	Check  string
+	Result string   // what the other sidecars say
+	Others []string // the other sidecars' names
 }
 
 // LogFacts is what a verified witness log says about sidecars: which payloads it holds and
@@ -221,7 +233,80 @@ func EvaluateWithLog(p *Policy, dir string, m *Manifest, sidecars []Sidecar, fac
 	}
 	rep.Counted = len(counted)
 	rep.Met = rep.Counted >= p.Threshold
+	flagConflicts(rep.Sidecars)
 	return rep, nil
+}
+
+// flagConflicts marks sidecars by one key, over the same files, that disagree on a check: one
+// says pass where another says fail. Only the sidecars in this run are compared, and a
+// withdrawn sidecar is left out, since withdrawing is how an attester corrects itself.
+func flagConflicts(rs []SidecarReport) {
+	type claim struct{ key, subjects string }
+	groups := map[claim][]int{}
+	for i := range rs {
+		r := &rs[i]
+		if r.Err != nil || r.Withdrawn != "" {
+			continue
+		}
+		c := claim{r.Statement.Predicate.Attester.Key, subjectsKey(r.Statement.Subject)}
+		groups[c] = append(groups[c], i)
+	}
+	for _, idx := range groups {
+		if len(idx) < 2 {
+			continue
+		}
+		for _, i := range idx {
+			for _, ch := range rs[i].Statement.Predicate.Checks {
+				other := opposite(ch.Result)
+				if other == "" {
+					continue
+				}
+				var names []string
+				for _, j := range idx {
+					if j != i && reports(rs[j].Statement, ch.Type, other) {
+						names = append(names, rs[j].Name)
+					}
+				}
+				if len(names) > 0 {
+					rs[i].Conflicts = append(rs[i].Conflicts, Conflict{Check: ch.Type, Result: other, Others: names})
+				}
+			}
+		}
+	}
+}
+
+func opposite(result string) string {
+	switch result {
+	case ResultPass:
+		return ResultFail
+	case ResultFail:
+		return ResultPass
+	}
+	return ""
+}
+
+func reports(st *Statement, check, result string) bool {
+	for _, c := range st.Predicate.Checks {
+		if c.Type == check && c.Result == result {
+			return true
+		}
+	}
+	return false
+}
+
+// subjectsKey names a set of subjects by their names and digests, in a fixed order.
+func subjectsKey(subjects []Subject) string {
+	parts := make([]string, 0, len(subjects))
+	for _, s := range subjects {
+		algs := make([]string, 0, len(s.Digest))
+		for alg, v := range s.Digest {
+			algs = append(algs, alg+"="+v)
+		}
+		sort.Strings(algs)
+		parts = append(parts, s.Name+"\x00"+strings.Join(algs, ","))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "\n")
 }
 
 func missingChecks(st *Statement, required []string) []string {
