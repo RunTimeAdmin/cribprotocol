@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	Version       = "0.1.0-dev"
 	StatementType = "https://in-toto.io/Statement/v1"
 	PredicateType = "https://cribprotocol.com/attestation/v0.1"
 

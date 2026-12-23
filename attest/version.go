@@ -1,0 +1,47 @@
+package attest
+
+import "runtime/debug"
+
+// devVersion is the version of a build nobody stamped.
+const devVersion = "0.1.0-dev"
+
+// Version is crib's version. Every sidecar crib signs carries it, in the hashes.recomputed
+// check's tool. A release build sets it with
+//
+//	go build -ldflags "-X github.com/RunTimeAdmin/cribprotocol/attest.Version=0.1.0" ./cmd/crib
+//
+// Otherwise a build from a git checkout adds its commit (see withCommit), so sidecars from
+// different builds do not all claim the same version.
+var Version = devVersion
+
+func init() {
+	if Version == devVersion {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			Version = withCommit(devVersion, info)
+		}
+	}
+}
+
+// withCommit appends the build's commit to v as semver build metadata: v+<12 hex>, and .dirty
+// when the checkout had uncommitted changes. A build with no git information, such as a test
+// binary or go install from the module proxy, keeps v as it is.
+func withCommit(v string, info *debug.BuildInfo) string {
+	var rev string
+	dirty := false
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if len(rev) < 12 {
+		return v
+	}
+	v += "+" + rev[:12]
+	if dirty {
+		v += ".dirty"
+	}
+	return v
+}
