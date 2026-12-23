@@ -99,6 +99,10 @@ try {
     $aliceEnc = Join-Path $keys 'alice.key.age'
     $nope = Join-Path $tmp 'nope.crib.json'
     Write-Utf8 $passFile "e2e test passphrase`n"
+    # crib refuses a passphrase file other users can read, and the temp folder may let them.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    icacls $passFile /inheritance:r /grant:r "${me}:F" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls could not restrict $passFile" }
     $env:CRIB_PASSPHRASE_FILE = $passFile
     try {
         Test-Step 'keygen --encrypt' 0 { & $crib keygen --encrypt --out $carolKey } | Out-Null
