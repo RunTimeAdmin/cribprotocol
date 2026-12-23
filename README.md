@@ -102,7 +102,7 @@ go build ./cmd/crib
 go test ./...
 ```
 
-A build from a git checkout reports its commit in `crib version` and in every sidecar it signs, for example `0.1.0-dev+0814162c9c43`, with `.dirty` added when the checkout has uncommitted changes. A release build sets the version itself with `-ldflags "-X github.com/RunTimeAdmin/cribprotocol/attest.Version=<version>"`.
+A build from a git checkout reports its commit in `crib version` and in every sidecar it signs, for example `0.1.0-dev+0814162c9c43`, with `.dirty` added when `git status` shows anything, untracked files included. A release build sets the version itself with `-ldflags "-X github.com/RunTimeAdmin/cribprotocol/attest.Version=<version>"`.
 
 `testdata/vectors` holds 47 sidecar and 5 withdrawal test vectors, each with whether a verifier must accept it, a witness log, 20 checkpoint notes, 38 policies and 27 log folders. `scripts/xverify.py` checks the signature, log and policy answers with an implementation that shares no code with `crib`:
 
