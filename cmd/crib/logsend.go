@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/RunTimeAdmin/cribprotocol/attest"
+	"github.com/RunTimeAdmin/cribprotocol/internal/fsx"
 	"github.com/RunTimeAdmin/cribprotocol/tlog"
 )
 
@@ -33,7 +34,7 @@ func logSend(args []string, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("--log-key %w", err)
 	}
-	data, err := attest.ReadLimited(*witnesses, maxWitnessFile)
+	data, err := fsx.ReadLimited(*witnesses, maxWitnessFile)
 	if err != nil {
 		return err
 	}

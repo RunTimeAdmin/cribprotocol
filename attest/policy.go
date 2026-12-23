@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RunTimeAdmin/cribprotocol/tlog"
+	"github.com/RunTimeAdmin/cribprotocol/internal/textrule"
 )
 
 // Policy is the consumer's own choice of whose attestations count.
@@ -60,7 +60,7 @@ func ParsePolicy(data []byte) (*Policy, error) {
 			if len(fields) != 3 || p.LogOrigin != "" {
 				return nil, fmt.Errorf("policy line %d: one line of: log <origin> ed25519:<hex>", line)
 			}
-			if !tlog.ValidName(fields[1]) {
+			if !textrule.ValidName(fields[1]) {
 				return nil, fmt.Errorf("policy line %d: log origin %q is not a valid name (no '+', control or invisible characters)", line, fields[1])
 			}
 			if _, err := ParsePublicKey(fields[2]); err != nil {
@@ -72,7 +72,7 @@ func ParsePolicy(data []byte) (*Policy, error) {
 				return nil, fmt.Errorf("policy line %d: witness <name> ed25519:<hex>", line)
 			}
 			// A name no cosignature can carry would be a witness that silently never matches.
-			if !tlog.ValidName(fields[1]) {
+			if !textrule.ValidName(fields[1]) {
 				return nil, fmt.Errorf("policy line %d: witness name %q is not a valid name (no '+', control or invisible characters)", line, fields[1])
 			}
 			if _, err := ParsePublicKey(fields[2]); err != nil {

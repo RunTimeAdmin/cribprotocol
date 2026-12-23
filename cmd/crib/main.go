@@ -170,7 +170,7 @@ func writeNew(path string, data []byte) error {
 }
 
 func readManifest(path string) (*attest.Manifest, error) {
-	data, err := attest.ReadLimited(path, attest.MaxManifestBytes)
+	data, err := fsx.ReadLimited(path, attest.MaxManifestBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func verify(args []string, stdout io.Writer) (int, error) {
 	if *statePath != "" && *logDir == "" {
 		return 2, errors.New("--state needs --log")
 	}
-	pdata, err := attest.ReadLimited(*policyPath, 1<<20)
+	pdata, err := fsx.ReadLimited(*policyPath, 1<<20)
 	if err != nil {
 		return 2, err
 	}
@@ -227,7 +227,7 @@ func verify(args []string, stdout io.Writer) (int, error) {
 	var sidecars []attest.Sidecar
 	total := 0
 	for _, p := range fs.Args() {
-		data, err := attest.ReadLimited(p, attest.MaxSidecarBytes)
+		data, err := fsx.ReadLimited(p, attest.MaxSidecarBytes)
 		if err != nil {
 			return 2, err
 		}
@@ -449,7 +449,7 @@ func logAdd(dir string, key crypto.Signer, paths []string) (int, tlog.Checkpoint
 	var docs []doc
 	var hashes []tlog.Hash
 	for _, p := range paths {
-		data, err := attest.ReadLimited(p, attest.MaxSidecarBytes)
+		data, err := fsx.ReadLimited(p, attest.MaxSidecarBytes)
 		if err != nil {
 			return 0, tlog.Checkpoint{}, err
 		}
@@ -661,7 +661,7 @@ func withdrawCmd(args []string, stdout io.Writer) error {
 		Reason:      *reason,
 	}
 	for _, p := range fs.Args() {
-		data, err := attest.ReadLimited(p, attest.MaxSidecarBytes)
+		data, err := fsx.ReadLimited(p, attest.MaxSidecarBytes)
 		if err != nil {
 			return err
 		}

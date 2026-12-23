@@ -2,8 +2,9 @@ package attest
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/RunTimeAdmin/cribprotocol/internal/textrule"
 )
 
 // Clean makes untrusted text safe to print to a terminal: control characters (including
@@ -14,7 +15,9 @@ func Clean(s string) string {
 	for len(s) > 0 {
 		r, size := utf8.DecodeRuneInString(s)
 		s = s[size:]
-		if r == utf8.RuneError && size <= 1 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 {
+		// A literal U+FFFD (valid UTF-8, size 3) is printed as is; names refuse it, but printing
+		// it hides nothing.
+		if r == utf8.RuneError && size <= 1 || r != utf8.RuneError && textrule.Unsafe(r) {
 			b.WriteByte('?')
 			continue
 		}

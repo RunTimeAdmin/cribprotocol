@@ -38,7 +38,7 @@ const maxStateBytes = 1 << 20
 
 // LoadState reads a state file. It returns nil, with no error, if there is none yet.
 func LoadState(path string) (*LogState, error) {
-	data, err := readLimited(path, maxStateBytes)
+	data, err := fsx.ReadLimited(path, maxStateBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

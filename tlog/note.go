@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/RunTimeAdmin/cribprotocol/internal/edsign"
+	"github.com/RunTimeAdmin/cribprotocol/internal/textrule"
 )
 
 // sigPrefix starts every signature line of a C2SP signed note. The spec fixes it as an em
@@ -52,7 +52,7 @@ func ParseBody(text string) (Checkpoint, error) {
 	if len(lines) != 3 {
 		return c, fmt.Errorf("checkpoint must have 3 lines, has %d", len(lines))
 	}
-	if !ValidName(lines[0]) {
+	if !textrule.ValidName(lines[0]) {
 		return c, errors.New("checkpoint origin is not a valid name")
 	}
 	c.Origin = lines[0]
@@ -67,20 +67,6 @@ func ParseBody(text string) (Checkpoint, error) {
 	}
 	copy(c.Root[:], root)
 	return c, nil
-}
-
-// ValidName is the signed-note rule for key names, also applied to log origins so they fit
-// on one policy line: non-empty, at most 256 bytes, no spaces, no '+', no control characters.
-func ValidName(s string) bool {
-	if s == "" || len(s) > 256 || !utf8.ValidString(s) {
-		return false
-	}
-	for _, r := range s {
-		if r == '+' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
-			return false
-		}
-	}
-	return true
 }
 
 // SigLine is one signature line of a note. Blob is everything after the 4-byte key hash.
@@ -122,7 +108,7 @@ func ParseNote(data []byte) (*Note, error) {
 			return nil, errors.New("note signature line does not start with the signed-note prefix")
 		}
 		name, b64, ok := strings.Cut(body, " ")
-		if !ok || !ValidName(name) {
+		if !ok || !textrule.ValidName(name) {
 			return nil, errors.New("note signature line has a bad key name")
 		}
 		raw, err := base64.StdEncoding.Strict().DecodeString(b64)
