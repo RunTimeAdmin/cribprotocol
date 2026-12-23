@@ -290,6 +290,11 @@ func verify(args []string, stdout io.Writer) (int, error) {
 		fmt.Fprintln(stdout, "files on disk: NOT CHECKED (--manifest-only); this says only that the sidecars match the manifest")
 		fmt.Fprintln(stdout)
 	}
+	if *logDir == "" {
+		// SPEC 10: withdrawals live in the log, so without it none were seen.
+		fmt.Fprintln(stdout, "withdrawals: NOT CHECKED (no --log); a sidecar its attester took back would still count")
+		fmt.Fprintln(stdout)
+	}
 	printReport(stdout, rep, logLine)
 	if rep.Met {
 		return 0, nil
@@ -607,6 +612,13 @@ func printReport(w io.Writer, rep *attest.Report, logLine func(attest.SidecarRep
 		}
 		for _, mc := range r.MissingChecks {
 			fmt.Fprintf(w, "  MISSING   required check %s (pass)\n", mc)
+		}
+		for _, cf := range r.Conflicts {
+			names := make([]string, len(cf.Others))
+			for i, n := range cf.Others {
+				names[i] = show(n)
+			}
+			fmt.Fprintf(w, "  CONFLICT  this key also signed %s as %s, over the same files, in %s\n", c(cf.Check), cf.Result, strings.Join(names, ", "))
 		}
 		switch {
 		case r.Counted:
