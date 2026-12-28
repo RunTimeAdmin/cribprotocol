@@ -20,7 +20,7 @@ With Crib, anyone who inspects a model archive signs what they checked and how e
 
 OpenSSF Model Signing tells you the files are the ones the publisher released. Sigstore tells you who signed. Crib answers a third question: what did other people check in these files, and how did each check come out? It uses the same DSSE envelope and in-toto Statement as model signing. The new part is a signed list of named checks (`hashes.recomputed`, `upstream.matched`, `license.read`, `pickle.scanned`, `weights.loaded` and two more), each marked pass, fail or skipped, a threshold of independent attesters, and a signed withdrawal for the attester who got it wrong.
 
-The test log holds one real sidecar, on the OpenFace archive of `Qwen/Qwen2.5-0.5B`. Its attester recomputed all 10 file hashes and matched them to Hugging Face. It makes no claim about the licence. So the same sidecar meets one policy and fails another:
+The test log holds real sidecars for the OpenFace archive of `Qwen/Qwen2.5-0.5B`. Their attester recomputed all 10 file hashes and matched them to Hugging Face, and said nothing about the licence. So the same sidecars meet one policy and fail another (output shortened):
 
 ```
 $ ./crib verify --policy policy.txt --manifest m.json --manifest-only --log crib-log
@@ -36,7 +36,7 @@ policy NOT MET: 0 trusted attester(s) counted, 1 required
 ```
 
 > [!NOTE]
-> **v0.1 draft.** The tools work end to end: a real model archive is signed with the project's own key and sits in a public test log, which you can [check yourself](#try-it). But the format may still change, the only log is a test log, cosigned so far only by test and staging witnesses from the [witness-network.org](https://witness-network.org/) list, and nothing has had an outside audit. Don't rely on it for anything that matters yet.
+> **v0.1 draft, for testing.** The format may still change, the public log is a test log, and there has been no outside audit. Don't rely on it for anything that matters yet.
 
 Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962) that witnesses can cosign, so the time a sidecar existed rests on more than the attester's clock. `crib verify` runs offline from one Go binary. The spec ships with 47 sidecar and 5 withdrawal test vectors, and a separate Python checker that shares no code with `crib` reaches the same answers on all of them.
 
@@ -68,11 +68,11 @@ flowchart TB
 - **A witness log gives times.** Sidecars go into an append-only Merkle log (C2SP checkpoints, RFC 6962). Witnesses cosign it, which bounds when a sidecar existed and makes a rewrite of its history visible. A witness log is agreement among the people who run and watch it, not global consensus.
 - **Withdrawals.** An attester can take back a sidecar, or everything a lost key signed, with a signed withdrawal in the log.
 
-The rules are in [docs/SPEC.md](docs/SPEC.md). The reasons behind them are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/decision-discovery-withdrawal.md](docs/decision-discovery-withdrawal.md).
+The full rules are in [docs/SPEC.md](docs/SPEC.md), and the background is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Try it
 
-The test log holds one sidecar, on the OpenFace archive of `Qwen/Qwen2.5-0.5B` at revision `060db6499f32`. This checks it against OpenFace's manifest without downloading the model. It needs Go 1.27.5 or later, git, curl and jq:
+This checks the test log's sidecars for `Qwen/Qwen2.5-0.5B` at revision `060db6499f32` against OpenFace's manifest without downloading the model. It needs Go 1.27.5 or later, git, curl and jq:
 
 ```sh
 cd "$(mktemp -d)"
@@ -89,7 +89,7 @@ EOF
 ./crib verify --policy policy.txt --manifest m.json --manifest-only --log crib-log
 ```
 
-The policy trusts one attester key, requires the "matches Hugging Face upstream" check, and finds the sidecar in the log. It should end with `policy MET`: that key signed those checks for exactly the file hashes in the manifest. With `--manifest-only` it says nothing about files on your disk; give `--dir <folder>` instead to hash them too. Check both keys against [KEYS.md](KEYS.md) before you trust them.
+The policy trusts one attester key, requires the "matches Hugging Face upstream" check, and finds the sidecars in the log. It should end with `policy MET`: that key signed those checks for exactly the file hashes in the manifest. A key counts once however many sidecars it signed, so the rest say `already counted`. With `--manifest-only` it says nothing about files on your disk; give `--dir <folder>` instead to hash them too. Check both keys against [KEYS.md](KEYS.md) before you trust them.
 
 To watch the log as a witness, see [WITNESS.md](https://github.com/RunTimeAdmin/crib-log/blob/main/WITNESS.md).
 
