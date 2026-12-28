@@ -12,7 +12,7 @@ import (
 )
 
 // verify says when it did not check withdrawals, and flags one key signing pass and fail over
-// the same files (outside code review, R9 and R10). Neither changes the verdict.
+// the same files. Neither changes the verdict.
 func TestVerifyNoticesAndConflict(t *testing.T) {
 	w := newWorld(t)
 	alice := key(t)

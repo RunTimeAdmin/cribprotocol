@@ -10,7 +10,7 @@ import (
 	"github.com/RunTimeAdmin/cribprotocol/tlog"
 )
 
-// Log cost limits (external security review, L-3): log add keeps a log within its limits and
+// Log cost limits: log add keeps a log within its limits and
 // writes nothing when it refuses, and readers refuse a log past them.
 
 func writeDocs(t *testing.T, docs ...[]byte) []string {
@@ -103,7 +103,7 @@ func TestReaderRefusesLogPastBudget(t *testing.T) {
 }
 
 // An add that the log refuses after the documents were published takes them back, so a
-// refused add leaves the folder as it was (third review, S-6).
+// refused add leaves the folder as it was.
 func TestLogAddRemovesDocumentsWhenAddFails(t *testing.T) {
 	w := newWorld(t)
 	// A stray checkpoint at the next size makes tlog.Add refuse after publishing.

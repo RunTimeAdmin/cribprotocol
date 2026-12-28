@@ -8,7 +8,7 @@ import (
 )
 
 // The passphrase file check must pass a file only its owner can read, and flag one that
-// others can (fresh-look review, N-I-2).
+// others can.
 func TestOthersCanRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "passphrase.txt")
 	if err := attest.WriteKeyFile(path, []byte("correct horse\n")); err != nil {

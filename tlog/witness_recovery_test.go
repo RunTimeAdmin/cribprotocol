@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Findings from the third fresh look (N3-L-1): ways a witness got stuck with no way out.
+// Ways a witness can get stuck, and how it recovers.
 
 func (l *testLog) cosignWith(at int64, checked int64, resubmit bool) (bool, error) {
 	in := CosignInput{Dir: l.dir, Origin: origin, LogKey: pubOf(l.op), Name: "witness-b", Key: l.witness, StatePath: l.state,

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// Tests for the phase 2 security review findings (2026-12-12).
-
 func TestTreeBuilderMatchesTreeHash(t *testing.T) {
 	var entries []Hash
 	var b treeBuilder

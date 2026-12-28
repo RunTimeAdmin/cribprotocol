@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Limits that bound what a log can make its readers do (external security review, L-3).
+// Limits that bound what a log can make its readers do.
 
 func TestWritePublishedRefusesLargeDocument(t *testing.T) {
 	dir := t.TempDir()

@@ -8,7 +8,7 @@ import (
 )
 
 // Two runs of one witness at once could each rewrite the checkpoint and drop the other's line,
-// so a second run refuses while the first holds the lock (third review, S-5).
+// so a second run refuses while the first holds the lock.
 func TestWitnessRefusesSecondRunAtOnce(t *testing.T) {
 	l := newLog(t, "a")
 	release, err := lockBeside(l.state)
@@ -25,7 +25,7 @@ func TestWitnessRefusesSecondRunAtOnce(t *testing.T) {
 }
 
 // A checkpoint or fresh copy replaced by a link to a file outside the log is refused, not
-// read through (third review, S-4).
+// read through.
 func TestLogReadsRefuseLinkedFiles(t *testing.T) {
 	l := newLog(t, "a")
 	if _, err := l.cosign(5000); err != nil {

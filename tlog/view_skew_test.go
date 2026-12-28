@@ -11,7 +11,7 @@ import (
 
 // A trusted witness with a broken clock must not set the time bound: a cosignature far in the
 // future proves nothing, and one past math.MaxInt64 would wrap to a date before 1970 and win
-// as the earliest (review item I-3).
+// as the earliest.
 func TestLookupIgnoresFutureCosignatures(t *testing.T) {
 	l := newLog(t, "a")
 	if _, err := l.cosign(2000); err != nil {

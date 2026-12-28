@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// Tests for the phase 2 security review findings (2026-12-12).
-
 func TestSmallOrderAndNonCanonicalKeysRefused(t *testing.T) {
 	for _, hexKey := range []string{
 		"01" + strings.Repeat("00", 31),        // identity

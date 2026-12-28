@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Encrypted key files (external security review, L-5). Everything here stays in memory.
+// Encrypted key files. Everything here stays in memory.
 func TestEncryptedKey(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

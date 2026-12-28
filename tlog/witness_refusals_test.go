@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// Findings from the fourth audit (2026-12-15).
-
 // A clock that was ahead, on a log that has not grown since: --clock-checked must get the
 // witness going again, and verifiers must see it as fresh, though its cosignature on the
 // checkpoint itself still names the ahead time.

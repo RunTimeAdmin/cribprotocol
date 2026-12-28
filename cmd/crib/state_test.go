@@ -10,7 +10,7 @@ import (
 )
 
 // verify --state remembers the last log checkpoint this verifier accepted and refuses a log that
-// does not extend it (external security review, I-1).
+// does not extend it.
 func TestVerifyState(t *testing.T) {
 	w := newWorld(t)
 	alice := key(t)
@@ -95,7 +95,7 @@ func TestVerifyState(t *testing.T) {
 }
 
 // Discovery with no --manifest is a usage mistake. It is refused before the log is read, so it
-// prints nothing and writes no --state file (outside code review, R2).
+// prints nothing and writes no --state file.
 func TestVerifyDiscoveryNeedsManifestFirst(t *testing.T) {
 	w := newWorld(t)
 	alice := key(t)

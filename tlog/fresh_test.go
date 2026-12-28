@@ -13,7 +13,6 @@ import (
 
 // A witness refresh must never move the time bound: the first cosignature on a checkpoint stays
 // in checkpoints/<size>, and refreshes go to fresh/<size>, where they count toward freshness only.
-// (External security review of 8adb855, finding L-2.)
 func TestRefreshKeepsEarliestCosignature(t *testing.T) {
 	l := newLog(t, "a", "b")
 	if refreshed, err := l.cosign(1000); err != nil || refreshed {

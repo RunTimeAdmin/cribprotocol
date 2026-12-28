@@ -8,7 +8,7 @@ import (
 )
 
 // A file replaced after the folder was listed is refused rather than hashed, so a pass covers
-// the file the walk saw (third review, S-1).
+// the file the walk saw.
 func TestHashRefusesFileSwappedAfterListing(t *testing.T) {
 	fx := newFixture(t)
 	f, err := openFolder(fx.dir)
