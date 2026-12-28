@@ -39,4 +39,4 @@ An attester may learn a check was wrong (a scanner missed something), or lose th
 
 ## Outcome
 
-A for discovery, with C kept open for later; W1 with the key-wide form; and `require-log` in the policy. A security review then showed that an old copy of the log could still hide a withdrawal, so `require-log` now needs `log-fresh` (SPEC section 7.3).
+A for discovery, with C kept open for later; W1 with the key-wide form; and `require-log` in the policy. An old copy of the log can still hide a withdrawal, so `require-log` now needs `log-fresh` (SPEC section 7.3).

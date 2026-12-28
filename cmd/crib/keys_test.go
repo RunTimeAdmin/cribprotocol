@@ -47,7 +47,7 @@ func TestPassphraseFile(t *testing.T) {
 }
 
 // A passphrase file others can read is refused, not just warned about: anyone who can read it
-// can decrypt the key (review R11).
+// can decrypt the key.
 func TestPassphraseFileOthersCanRead(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "pass.txt")
 	if err := attest.WriteKeyFile(p, []byte("hunter2\n")); err != nil {

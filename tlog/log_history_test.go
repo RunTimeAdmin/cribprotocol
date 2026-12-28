@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// Findings from the third review (2026-12-12).
-
-// A witness refuses a log that no longer has the checkpoint it cosigned last time (S-3).
+// A witness refuses a log that no longer has the checkpoint it cosigned last time.
 // Readers cannot tell a deleted checkpoint from one never written, since one add can skip sizes.
 func TestWitnessRefusesDeletedCheckpoint(t *testing.T) {
 	l := newLog(t, "a")
@@ -25,7 +23,7 @@ func TestWitnessRefusesDeletedCheckpoint(t *testing.T) {
 	}
 }
 
-// The same when the checkpoint is there but the witness's own line was stripped from it (S-3).
+// The same when the checkpoint is there but the witness's own line was stripped from it.
 func TestWitnessRefusesStrippedCosignature(t *testing.T) {
 	l := newLog(t, "a")
 	if _, err := l.cosign(5000); err != nil {
@@ -46,7 +44,7 @@ func TestWitnessRefusesStrippedCosignature(t *testing.T) {
 }
 
 // A log cannot have more checkpoints than sizes 0..entries, and the count is refused before
-// any checkpoint is read (S-13).
+// any checkpoint is read.
 func TestViewRefusesMoreCheckpointsThanEntries(t *testing.T) {
 	l := newLog(t, "a")
 	for _, s := range []uint64{5, 7} {
@@ -59,7 +57,7 @@ func TestViewRefusesMoreCheckpointsThanEntries(t *testing.T) {
 	}
 }
 
-// An entry published as both kinds is refused by readers, so the writer's total refuses it too (S-14).
+// An entry published as both kinds is refused by readers, so the writer's total refuses it too.
 func TestPublishedBytesRefusesBothKinds(t *testing.T) {
 	dir := t.TempDir()
 	a := entry("a")
@@ -72,7 +70,7 @@ func TestPublishedBytesRefusesBothKinds(t *testing.T) {
 }
 
 // An add that stopped after replacing entries.txt is reported with the repair, not as a
-// generic mismatch (S-6).
+// generic mismatch.
 func TestAddExplainsStoppedAdd(t *testing.T) {
 	l := newLog(t, "a")
 	f, err := os.OpenFile(filepath.Join(l.dir, entriesFile), os.O_APPEND|os.O_WRONLY, 0)
@@ -86,7 +84,7 @@ func TestAddExplainsStoppedAdd(t *testing.T) {
 	}
 }
 
-// RemoveUnlogged takes back documents whose entries are not logged and keeps the rest (S-6).
+// RemoveUnlogged takes back documents whose entries are not logged and keeps the rest.
 func TestRemoveUnlogged(t *testing.T) {
 	l := newLog(t, "a")
 	a, b := entry("a"), entry("b")

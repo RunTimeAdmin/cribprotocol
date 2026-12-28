@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// Findings from the third review (2026-12-12).
-
 // C1 controls (U+0080 to U+009F) are control characters too; U+0085 is a line break to some
-// tools (S-2). Log and witness names already refused them.
+// tools. Log and witness names already refused them.
 func TestSubjectNameRefusesC1Controls(t *testing.T) {
 	for _, name := range []string{"a\u0085b", "a\u0080b", "a\u009fb"} {
 		if err := ValidSubjectName(name); err == nil {
@@ -23,7 +21,7 @@ func TestSubjectNameRefusesC1Controls(t *testing.T) {
 	}
 }
 
-// A manifest's repo_id and revision have the same 200-byte limit as a statement's (S-7).
+// A manifest's repo_id and revision have the same 200-byte limit as a statement's.
 func TestManifestRepoFieldsLimited(t *testing.T) {
 	h := strings.Repeat("a", 64)
 	base := `{"schema_version":"openface.manifest.v1","repo_id":"%s","revision":"%s","files":[{"path":"m.bin","sha256":"` + h + `"}]}`
@@ -37,7 +35,7 @@ func TestManifestRepoFieldsLimited(t *testing.T) {
 	}
 }
 
-// An error quoting a key from a file is cut, so one huge key cannot fill the output (S-8).
+// An error quoting a key from a file is cut, so one huge key cannot fill the output.
 func TestErrorKeysTruncated(t *testing.T) {
 	big := strings.Repeat("k", 100000)
 	for _, doc := range []string{
@@ -56,7 +54,7 @@ func TestErrorKeysTruncated(t *testing.T) {
 	}
 }
 
-// A Policy built by hand with no threshold must not report every result as met (S-9).
+// A Policy built by hand with no threshold must not report every result as met.
 func TestEvaluateRefusesZeroThreshold(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "m.bin"), []byte("weights"), 0o644); err != nil {
@@ -69,7 +67,7 @@ func TestEvaluateRefusesZeroThreshold(t *testing.T) {
 	}
 }
 
-// PayloadHash has the same input cap as ParseSidecar (S-12).
+// PayloadHash has the same input cap as ParseSidecar.
 func TestPayloadHashSizeCap(t *testing.T) {
 	if _, err := PayloadHash(make([]byte, MaxSidecarBytes+1)); err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("envelope over the cap: %v", err)

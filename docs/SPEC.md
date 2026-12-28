@@ -1,6 +1,6 @@
 # Crib Protocol v0.1
 
-Status: draft, 2026-12-12. Written from the working prototype (`crib` 0.1.0-dev) and revised after two independent security reviews. Where this text and the code disagree, the test vectors in `testdata/vectors` decide, and the other two get fixed.
+Status: draft, 2026-12-12. Written from the working prototype (`crib` 0.1.0-dev). Where this text and the code disagree, the test vectors in `testdata/vectors` decide, and the other two get fixed.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 

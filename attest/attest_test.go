@@ -267,7 +267,7 @@ func TestDuplicateKeysRefused(t *testing.T) {
 	}
 }
 
-// Review finding 1: Go fills a field from a key spelled with long s or other case variants,
+// Go fills a field from a key spelled with long s or other case variants,
 // while a case-sensitive parser ignores it, so a hostile manifest could show crib different hashes.
 func TestManifestCaseVariantsRefused(t *testing.T) {
 	h := strings.Repeat("a", 64)
@@ -288,7 +288,7 @@ func TestManifestCaseVariantsRefused(t *testing.T) {
 	}
 }
 
-// Review finding 2: a .git folder must not be skipped silently.
+// A .git folder must not be skipped silently.
 func TestGitFolderRefused(t *testing.T) {
 	fx := newFixture(t)
 	os.MkdirAll(filepath.Join(fx.dir, "sub", ".git"), 0o755)
@@ -298,7 +298,7 @@ func TestGitFolderRefused(t *testing.T) {
 	}
 }
 
-// Review finding 3: no file is exempt from attestation because of its name.
+// No file is exempt from attestation because of its name.
 func TestSidecarNamedFileStillChecked(t *testing.T) {
 	fx := newFixture(t)
 	alice := newKey(t)
@@ -309,7 +309,7 @@ func TestSidecarNamedFileStillChecked(t *testing.T) {
 	}
 }
 
-// Review finding 4: base64 with line breaks is refused, so one sidecar has one spelling.
+// Base64 with line breaks is refused, so one sidecar has one spelling.
 func TestBase64LineBreaksRefused(t *testing.T) {
 	side := signFixture(t, newFixture(t), newKey(t))
 	var env dsse.Envelope
@@ -321,7 +321,7 @@ func TestBase64LineBreaksRefused(t *testing.T) {
 	}
 }
 
-// Review finding 6: a lone surrogate escape decodes to U+FFFD in Go and something else elsewhere.
+// A lone surrogate escape decodes to U+FFFD in Go and something else elsewhere.
 func TestReplacementCharNameRefused(t *testing.T) {
 	if err := ValidSubjectName("a�b"); err == nil {
 		t.Fatal("name with U+FFFD accepted")

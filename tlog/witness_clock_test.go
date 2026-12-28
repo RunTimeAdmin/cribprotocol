@@ -8,8 +8,7 @@ import (
 )
 
 // A witness whose clock steps backwards must not cosign: its later checkpoint would carry an
-// earlier time, and entries in both would report a bound earlier than the truth (fresh-look
-// review, N-L-1).
+// earlier time, and entries in both would report a bound earlier than the truth.
 func TestWitnessRefusesBackwardsClock(t *testing.T) {
 	l := newLog(t, "a")
 	if _, err := l.cosign(5000); err != nil {
@@ -45,7 +44,7 @@ func TestWitnessRemembersLastTimeInState(t *testing.T) {
 }
 
 // A refresh that writes nothing because the clock has not moved is an error, not a success,
-// so a stuck clock does not look healthy (N-I-4).
+// so a stuck clock does not look healthy.
 func TestRefreshWithStuckClockIsAnError(t *testing.T) {
 	l := newLog(t, "a")
 	if _, err := l.cosign(5000); err != nil {
